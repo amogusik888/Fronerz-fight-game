@@ -15,30 +15,23 @@ const io = new Server(server, {
 });
 
 const PORT = process.env.PORT || 3000;
-
-// Все активные комнаты
 const rooms = new Map();
 
-// Создание уникального кода комнаты
 function makeRoomCode() {
     const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-
     let code;
 
     do {
         code = "";
 
         for (let i = 0; i < 6; i++) {
-            code += chars[
-                crypto.randomInt(0, chars.length)
-            ];
+            code += chars[crypto.randomInt(0, chars.length)];
         }
     } while (rooms.has(code));
 
     return code;
 }
 
-// Получить публичный список игроков
 function getPlayers(room) {
     return Array.from(room.players.values()).map(player => ({
         id: player.id,
@@ -50,10 +43,8 @@ function getPlayers(room) {
     }));
 }
 
-// Отправить обновлённый список комнаты
 function sendRoomUpdate(code) {
     const room = rooms.get(code);
-
     if (!room) return;
 
     io.to(code).emit("roomUpdate", {
@@ -63,39 +54,32 @@ function sendRoomUpdate(code) {
     });
 }
 
-// Проверка координат и значений
 function safeNumber(value, fallback, min, max) {
     const number = Number(value);
 
-    if (!Number.isFinite(number)) {
-        return fallback;
-    }
+    if (!Number.isFinite(number)) return fallback;
 
     return Math.max(min, Math.min(max, number));
 }
 
-// Главная страница сервера
 app.get("/", (req, res) => {
-    res.send("ARENA BATTLE SERVER ONLINE");
+    res.send("FRONERZ FIGHT GAME SERVER ONLINE");
 });
 
-// Проверка состояния сервера
 app.get("/status", (req, res) => {
     res.json({
+        game: "FRONERZ FIGHT GAME",
         online: true,
         rooms: rooms.size
     });
 });
 
-// Подключение игроков
-io.on("connection", (socket) => {
+io.on("connection", socket => {
     console.log("Игрок подключился:", socket.id);
 
-    // Создать комнату
-    socket.on("createRoom", (callback) => {
+    socket.on("createRoom", callback => {
         if (typeof callback !== "function") return;
 
-        // Игрок не должен занимать несколько комнат
         leaveCurrentRoom(socket);
 
         const code = makeRoomCode();
@@ -131,14 +115,10 @@ io.on("connection", (socket) => {
         console.log("Создана комната:", code);
     });
 
-    // Присоединиться к комнате
     socket.on("joinRoom", (rawCode, callback) => {
         if (typeof callback !== "function") return;
 
-        const code = String(rawCode || "")
-            .trim()
-            .toUpperCase();
-
+        const code = String(rawCode || "").trim().toUpperCase();
         const room = rooms.get(code);
 
         if (!room) {
@@ -186,8 +166,7 @@ io.on("connection", (socket) => {
         console.log("Игрок вошёл в комнату:", code);
     });
 
-    // Обновление позиции и состояния игрока
-    socket.on("playerUpdate", (data) => {
+    socket.on("playerUpdate", data => {
         const code = socket.data.roomCode;
         if (!code || !data || typeof data !== "object") return;
 
@@ -201,12 +180,13 @@ io.on("connection", (socket) => {
         player.y = safeNumber(data.y, player.y, 0, 2000);
         player.hp = safeNumber(data.hp, player.hp, 0, 100);
 
-        if (typeof data.color === "string" &&
-            /^#[0-9a-fA-F]{6}$/.test(data.color)) {
+        if (
+            typeof data.color === "string" &&
+            /^#[0-9a-fA-F]{6}$/.test(data.color)
+        ) {
             player.color = data.color;
         }
 
-        // Не отправляем обновление обратно отправителю
         socket.to(code).emit("remotePlayerUpdate", {
             id: socket.id,
             x: player.x,
@@ -216,8 +196,7 @@ io.on("connection", (socket) => {
         });
     });
 
-    // Игрок готов к матчу
-    socket.on("playerReady", (callback) => {
+    socket.on("playerReady", callback => {
         const code = socket.data.roomCode;
         const room = rooms.get(code);
 
@@ -239,27 +218,22 @@ io.on("connection", (socket) => {
             Array.from(room.players.values()).every(p => p.ready)
         ) {
             room.started = true;
-
             io.to(code).emit("gameStart");
         }
     });
 
-    // Покинуть комнату
     socket.on("leaveRoom", () => {
         leaveCurrentRoom(socket);
     });
 
-    // Отключение игрока
     socket.on("disconnect", () => {
         console.log("Игрок отключился:", socket.id);
         leaveCurrentRoom(socket);
     });
 });
 
-// Удаление игрока из комнаты
 function leaveCurrentRoom(socket) {
     const code = socket.data.roomCode;
-
     if (!code) return;
 
     const room = rooms.get(code);
@@ -289,8 +263,8 @@ function leaveCurrentRoom(socket) {
     }
 }
 
-// Запуск сервера
 server.listen(PORT, "0.0.0.0", () => {
-    console.log("ARENA BATTLE SERVER запущен");
+    console.log("FRONERZ FIGHT GAME SERVER запущен!");
     console.log("Порт:", PORT);
 });
+              
