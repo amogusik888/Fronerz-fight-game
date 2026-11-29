@@ -2,12 +2,13 @@
 {
   "name": "fronerz-fight-game",
   "version": "1.0.0",
+  "description": "FRONERZ FIGHT GAME online rooms",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
   },
   "dependencies": {
-    "express": "^5.1.0",
+    "express": "^4.21.2",
     "socket.io": "^4.8.1"
   }
 }
