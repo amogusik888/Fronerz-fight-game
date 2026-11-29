@@ -1,1 +1,312 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ARENA BATTLE 3.0</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#080b18;color:white;font-family:Arial;text-align:center}
+button,input{padding:12px;border:0;border-radius:10px;margin:5px}
+button{background:#00d9ee;font-weight:bold;cursor:pointer}
+button:disabled{opacity:.4}
+input{background:#202b45;color:white;width:85%;max-width:300px}
+h1{color:#00eaff;text-shadow:0 0 20px #00eaff}
+h2{color:#ffcf4a}
+.page{display:none;padding:20px;min-height:100vh}
+#login{display:block;padding-top:50px}
+.panel{max-width:650px;margin:15px auto;background:#151e36;border:1px solid #30466b;border-radius:18px;padding:20px}
+.menu{display:flex;justify-content:center;flex-wrap:wrap}
+.menu button{min-width:105px}
+.small{color:#9eafce;font-size:13px}
+#canvas{width:min(900px,100%);height:auto;background:#0c1125;border:2px solid #00eaff;border-radius:12px;touch-action:none}
+.bar{height:13px;width:160px;background:#333;border-radius:15px;margin:5px auto;overflow:hidden}
+.fill{height:100%;background:#00e99a;width:100%}
+#bossbar{background:#ff365d}
+.hud{display:flex;justify-content:space-around;flex-wrap:wrap}
+#result{display:none;position:fixed;inset:0;background:#080b18ee;z-index:10;padding-top:25vh}
+.card{display:inline-block;background:#202c49;border:1px solid #405579;border-radius:12px;padding:13px;margin:6px;min-width:130px}
+.color{width:45px;height:45px;border:3px solid white;border-radius:50%;display:inline-block;cursor:pointer;margin:7px}
+#controls button{min-width:55px;touch-action:none}
+#onlineRoomCode{font-size:25px;color:#ffcf4a;font-weight:bold;letter-spacing:4px}
+</style>
+</head>
+<body>
+<div id="login" class="page">
+<h1>⚔ ARENA BATTLE 3.0</h1>
+<div class="panel">
+<h2>👤 ТВОЙ АККАУНТ</h2>
+<input id="username" placeholder="Имя игрока"><br>
+<input id="password" type="password" placeholder="Пароль"><br>
+<button onclick="register()">📝 РЕГИСТРАЦИЯ</button>
+<button onclick="loginUser()">🔑 ВОЙТИ</button>
+<p class="small">Данные этой демонстрационной версии сохраняются в браузере.</p>
+<p id="loginMsg"></p>
+</div>
+</div>
 
+<div id="menu" class="page">
+<h1>⚔ ARENA BATTLE</h1>
+<div class="panel">
+<h2 id="welcome">ИГРОК</h2>
+<p>💰 Монеты: <b id="coins">0</b></p>
+<p>® Реликвии: <b id="relics">0</b></p>
+<p>🏆 Уровень: <b id="level">1</b> / 100</p>
+<p>🆔 Твой ID: <b id="myID">---</b></p>
+</div>
+<div class="panel">
+<h2>🎮 РЕЖИМ ИГРЫ</h2>
+<button onclick="startGame(false)">⚔ ОДИНОЧКА</button>
+<button onclick="startGame(true)">🤝 ДУО</button>
+<p class="small">В демонстрационном дуо союзник управляется компьютером.</p>
+</div>
+<div class="panel">
+<h2>🌐 ОНЛАЙН-БОЙ</h2>
+<button onclick="createOnlineRoom()">➕ СОЗДАТЬ КОМНАТУ</button><br>
+<input id="onlineCode" maxlength="6" placeholder="КОД КОМНАТЫ"><br>
+<button onclick="joinOnlineRoom()">🔗 ВОЙТИ В КОМНАТУ</button>
+<p id="onlineStatus" class="small">Создай комнату или введи код друга.</p>
+<p id="onlineRoomCode"></p>
+<p id="onlinePlayers" class="small"></p>
+</div>
+<div class="panel">
+<h2>📋 МЕНЮ</h2>
+<div class="menu">
+<button onclick="showPage('shop')">🛒 МАГАЗИН</button>
+<button onclick="showPage('friends')">👥 ДРУЗЬЯ</button>
+<button onclick="showPage('skins')">🎨 СКИНЫ</button>
+<button onclick="logout()">🚪 ВЫЙТИ</button>
+</div>
+</div>
+</div>
+
+<div id="shop" class="page">
+<h1>🛒 МАГАЗИН</h1><p>💰 Монеты: <b id="shopCoins"></b></p>
+<div class="panel"><h2>🔫 ОРУЖИЕ</h2><div id="shopItems"></div></div>
+<button onclick="showPage('menu')">⬅ НАЗАД</button>
+</div>
+<div id="skins" class="page">
+<h1>🎨 МАГАЗИН СКИНОВ</h1><p>® Реликвии: <b id="skinRelics"></b></p>
+<div class="panel"><h2>ЦВЕТ ПЕРСОНАЖА</h2><div id="skinItems"></div></div>
+<button onclick="showPage('menu')">⬅ НАЗАД</button>
+</div>
+<div id="friends" class="page">
+<h1>👥 ДРУЗЬЯ</h1>
+<div class="panel"><h2>➕ ДОБАВИТЬ ДРУГА</h2>
+<input id="friendID" placeholder="Введите ID друга"><br><button onclick="addFriend()">ДОБАВИТЬ</button><p id="friendMsg"></p></div>
+<div class="panel"><h2>📜 СПИСОК ДРУЗЕЙ</h2><div id="friendList"></div></div>
+<div class="panel"><h2>⚔ ПРИГЛАШЕНИЕ В БОЙ</h2>
+<input id="inviteID" placeholder="ID друга"><br><button onclick="inviteFriend()">📨 ПРИГЛАСИТЬ</button>
+<p id="inviteMsg"></p><p class="small">Для совместной игры используй код онлайн-комнаты.</p></div>
+<button onclick="showPage('menu')">⬅ НАЗАД</button>
+</div>
+
+<div id="game" class="page">
+<h2 id="bossName">СТРАЖ АРЕНЫ</h2>
+<div class="hud">
+<div>❤️ ТЫ<div class="bar"><div id="hp1" class="fill"></div></div><span id="hpText1"></span></div>
+<div id="allyHud">🤝 СОЮЗНИК<div class="bar"><div id="hp2" class="fill"></div></div><span id="hpText2"></span></div>
+<div>👾 БОСС<div class="bar"><div id="bossbar" class="fill"></div></div><span id="bossText"></span></div>
+</div>
+<canvas id="canvas" width="900" height="550"></canvas>
+<p id="gameInfo">WASD — движение | Мышь — прицел и стрельба</p>
+<div id="controls">
+<button data-key="KeyW">⬆</button><br>
+<button data-key="KeyA">⬅</button>
+<button data-key="KeyS">⬇</button>
+<button data-key="KeyD">➡</button>
+<button id="mobileFire">🔥 ОГОНЬ</button>
+</div>
+<button onclick="backToMenu()">🏠 МЕНЮ</button>
+</div>
+<div id="result">
+<h1 id="resultTitle">ПОБЕДА!</h1><p id="resultText"></p>
+<button onclick="restartGame()">🔄 ЕЩЁ РАЗ</button>
+<button onclick="backToMenu()">🏠 МЕНЮ</button>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const canvas=$('canvas'),ctx=canvas.getContext('2d');
+let account=null,level=1,coins=0,relics=0;
+let inventory=['pistol'],skin='#00eaff',unlockedSkins=['#00eaff'],friends=[],selectedWeapon='pistol';
+let player,ally,boss,bullets=[],enemyBullets=[],particles=[],keys={};
+let mouse={x:700,y:250,down:false},duo=false,running=false,animationId;
+let lastShot=0,lastTime=0,respawnTimer=0,allyRespawn=0,down1=false,down2=false,rewardGiven=false;
+let socket=null,onlineMode=false,onlineHost=false,onlineRoomCode='',remotePlayer=null;
+let lastStateSent=0,lastBossSent=0,lastEnemyShot=0,onlineStarted=false;
+const weaponData={
+pistol:{name:'Пистолет',price:0,damage:15,speed:9,cooldown:250,count:1,spread:.04,color:'#00eaff',radius:5},
+shotgun:{name:'Дробовик',price:100,damage:12,speed:8,cooldown:700,count:6,spread:.55,color:'#ffb347',radius:5},
+laser:{name:'Лазер',price:200,damage:45,speed:14,cooldown:500,count:1,spread:.02,color:'#e040ff',radius:7},
+rocket:{name:'Ракетомёт',price:350,damage:80,speed:5,cooldown:1000,count:1,spread:.03,color:'#ff4b2b',radius:12},
+plasma:{name:'Плазма',price:600,damage:110,speed:10,cooldown:850,count:1,spread:.02,color:'#9d63ff',radius:13}
+};
+const skinColors=['#00eaff','#ff365d','#a855f7','#00ed80','#ffb52e','#ffffff','#ff62d5'];
+
+function save(){if(!account)return;Object.assign(account,{level,coins,relics,inventory,skin,unlockedSkins,friends});localStorage.setItem('arena_'+account.name,JSON.stringify(account));}
+function register(){
+let name=$('username').value.trim(),pass=$('password').value;
+if(name.length<3||pass.length<4){$('loginMsg').innerText='Имя от 3 символов, пароль от 4.';return;}
+if(localStorage.getItem('arena_'+name)){$('loginMsg').innerText='Такой аккаунт уже существует!';return;}
+account={name,password:pass,id:'AB'+Math.random().toString(36).substring(2,8).toUpperCase(),level:1,coins:0,relics:0,inventory:['pistol'],skin:'#00eaff',unlockedSkins:['#00eaff'],friends:[]};save();loadMenu();
+}
+function loginUser(){
+let name=$('username').value.trim(),pass=$('password').value,data=localStorage.getItem('arena_'+name);
+if(!data){$('loginMsg').innerText='Аккаунт не найден!';return;}
+let a=JSON.parse(data);if(a.password!==pass){$('loginMsg').innerText='Неверный пароль!';return;}
+account=a;level=a.level||1;coins=a.coins||0;relics=a.relics||0;inventory=a.inventory||['pistol'];skin=a.skin||'#00eaff';unlockedSkins=a.unlockedSkins||['#00eaff'];friends=a.friends||[];loadMenu();
+}
+function loadMenu(){$('login').style.display='none';showPage('menu');$('welcome').innerText='👤 '+account.name;$('myID').innerText=account.id;updateStats();}
+function logout(){save();if(socket)socket.disconnect();account=null;document.querySelectorAll('.page').forEach(p=>p.style.display='none');$('login').style.display='block';}
+function updateStats(){$('coins').innerText=coins;$('relics').innerText=relics;$('level').innerText=level;$('shopCoins').innerText=coins;$('skinRelics').innerText=relics;}
+function showPage(id){document.querySelectorAll('.page').forEach(p=>p.style.display='none');$(id).style.display='block';if(id==='shop')renderShop();if(id==='skins')renderSkins();if(id==='friends')renderFriends();updateStats();}
+function renderShop(){let html='';for(let id in weaponData){let w=weaponData[id],owned=inventory.includes(id);html+=`<div class="card"><h3>${w.name}</h3><p>⚔ Урон: ${w.damage}</p><p>💰 Цена: ${w.price}</p><button ${owned?'disabled':''} onclick="buyWeapon('${id}')">${owned?'КУПЛЕНО':'КУПИТЬ'}</button><button onclick="selectWeapon('${id}')">${selectedWeapon===id?'ВЫБРАНО':'ВЫБРАТЬ'}</button></div>`;}$('shopItems').innerHTML=html;}
+function buyWeapon(id){let w=weaponData[id];if(inventory.includes(id))return;if(coins<w.price){alert('Недостаточно монет!');return;}coins-=w.price;inventory.push(id);save();updateStats();renderShop();}
+function selectWeapon(id){if(!inventory.includes(id))return;selectedWeapon=id;renderShop();}
+function renderSkins(){let html='';skinColors.forEach(c=>{let owned=unlockedSkins.includes(c);html+=`<div class="card"><div class="color" style="background:${c}"></div><p>${c===skin?'Выбран':owned?'Открыт':'10 ®'}</p><button onclick="buySkin('${c}')">${owned?'ВЫБРАТЬ':'КУПИТЬ'}</button></div>`;});$('skinItems').innerHTML=html;}
+function buySkin(c){if(!unlockedSkins.includes(c)){if(relics<10){alert('Нужно 10 Реликвий!');return;}relics-=10;unlockedSkins.push(c);}skin=c;save();updateStats();renderSkins();}
+function addFriend(){let id=$('friendID').value.trim();if(!id||id===account.id){$('friendMsg').innerText='Неверный ID';return;}if(friends.includes(id)){$('friendMsg').innerText='Друг уже добавлен';return;}friends.push(id);save();renderFriends();$('friendMsg').innerText='ID сохранён в локальном списке!';}
+function renderFriends(){$('friendList').innerHTML=friends.length?friends.map(id=>'<div class="card">👤 '+id+'</div>').join(''):'Пока нет друзей.';}
+function inviteFriend(){let id=$('inviteID').value.trim();$('inviteMsg').innerText=friends.includes(id)?'Отправь другу код созданной онлайн-комнаты.':'Сначала добавь друга!';}
+
+function connectSocket(){
+ return new Promise((resolve,reject)=>{
+  if(socket&&socket.connected){resolve();return;}
+  if(typeof io==='undefined'){reject(new Error('Socket.IO не загрузился. Проверь сервер.'));return;}
+  socket=io();
+  socket.once('connect',resolve);
+  socket.once('connect_error',()=>reject(new Error('Не удалось подключиться к серверу.')));
+  socket.on('roomUpdate',room=>{
+   $('onlinePlayers').innerText='Игроки: '+room.players.length+'/2';
+   if(room.players.length===2 && onlineHost && !onlineStarted){
+    onlineStarted=true;
+    $('onlineStatus').innerText='Оба игрока подключились. Запускаем бой...';
+    socket.emit('startOnlineGame',{bossHp:150});
+   }
+  });
+  socket.on('onlineGameStarted',data=>{
+    if(onlineStarted)return;onlineStarted=true;
+    $('onlineStatus').innerText='Онлайн-бой начался!';
+    startGame(false,true,data.bossHp||150);
+  });
+  socket.on('remotePlayerState',state=>{remotePlayer=state;});
+  socket.on('bossState',state=>{if(onlineMode&&!onlineHost&&boss){boss.x=state.x;boss.y=state.y;}});
+  socket.on('bossHp',data=>{if(onlineMode&&boss){boss.hp=data.hp;boss.maxHp=data.maxHp;updateBars();}});
+  socket.on('disconnect',()=>{if(onlineMode)$('gameInfo').innerText='Соединение с сервером потеряно.';});
+ });
+}
+async function createOnlineRoom(){
+ try{
+  $('onlineStatus').innerText='Подключение...';await connectSocket();
+  socket.emit('createRoom',{name:account.name},result=>{
+   if(!result||!result.ok){$('onlineStatus').innerText=result?.error||'Ошибка';return;}
+   onlineMode=true;onlineHost=true;onlineRoomCode=result.code;onlineStarted=false;
+   $('onlineRoomCode').innerText='КОД: '+result.code;
+   $('onlineStatus').innerText='Отправь код другу и дождись подключения.';
+  });
+ }catch(e){$('onlineStatus').innerText=e.message;}
+}
+async function joinOnlineRoom(){
+ let code=$('onlineCode').value.trim().toUpperCase();
+ if(code.length!==6){$('onlineStatus').innerText='Введи шестизначный код.';return;}
+ try{
+  $('onlineStatus').innerText='Подключение...';await connectSocket();
+  socket.emit('joinRoom',{code,name:account.name},result=>{
+   if(!result||!result.ok){$('onlineStatus').innerText=result?.error||'Комната не найдена';return;}
+   onlineMode=true;onlineHost=false;onlineRoomCode=result.code;onlineStarted=false;
+   $('onlineRoomCode').innerText='КОД: '+result.code;
+   $('onlineStatus').innerText='Подключился. Ждём начала боя.';
+  });
+ }catch(e){$('onlineStatus').innerText=e.message;}
+}
+
+function makeFighter(x,y,color){return{x,y,radius:18,hp:100,maxHp:100,speed:4,color,down:false,lastShot:0};}
+function startGame(isDuo,isOnline=false,onlineHp=150){
+ duo=isDuo;onlineMode=isOnline;remotePlayer=null;
+ if(!inventory.includes(selectedWeapon))selectedWeapon='pistol';
+ player=makeFighter(150,270,skin);ally=makeFighter(110,350,'#ffb52e');
+ let hp=onlineMode?onlineHp:150+(level-1)*35;
+ boss={x:700,y:275,radius:32,hp,maxHp:hp,speed:1.5+level*.045,lastAttack:Date.now(),attackCooldown:Math.max(500,1200-level*5)};
+ bullets=[];enemyBullets=[];particles=[];down1=false;down2=false;respawnTimer=0;allyRespawn=0;lastShot=0;rewardGiven=false;lastEnemyShot=0;
+ running=true;$('menu').style.display='none';$('game').style.display='block';$('result').style.display='none';
+ $('allyHud').style.display=duo?'block':'none';
+ $('bossName').innerText=onlineMode?'ОНЛАЙН-БОЙ • СТРАЖ АРЕНЫ':'СТРАЖ АРЕНЫ • УРОВЕНЬ '+level;
+ $('gameInfo').innerText=onlineMode?'Онлайн: вы сражаетесь с одним боссом вместе.':'WASD — движение | Мышь — прицел и стрельба';
+ lastTime=performance.now();if(animationId)cancelAnimationFrame(animationId);gameLoop();
+}
+function backToMenu(){
+ running=false;if(animationId)cancelAnimationFrame(animationId);
+ if(socket&&onlineMode)socket.emit('leaveRoom');
+ onlineMode=false;onlineHost=false;onlineStarted=false;remotePlayer=null;
+ $('game').style.display='none';$('result').style.display='none';$('menu').style.display='block';save();updateStats();
+}
+function restartGame(){if(onlineMode){$('result').style.display='none';$('gameInfo').innerText='Создай новую комнату для следующего онлайн-боя.';return;}startGame(duo);}
+function createParticles(x,y,color,count){for(let i=0;i<count;i++){let a=Math.random()*Math.PI*2,s=Math.random()*4+1;particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:1,color});}}
+function updateBars(){$('hp1').style.width=Math.max(0,player.hp)+'%';$('hp2').style.width=Math.max(0,ally.hp)+'%';$('bossbar').style.width=Math.max(0,boss.hp/boss.maxHp*100)+'%';$('hpText1').innerText=down1?'ОЖИДАНИЕ...':Math.ceil(player.hp)+' / 100';$('hpText2').innerText=down2?'ВОЗРОЖДЕНИЕ...':Math.ceil(ally.hp)+' / 100';$('bossText').innerText=Math.ceil(Math.max(0,boss.hp))+' / '+boss.maxHp;}
+function finish(win){
+ if(!running)return;running=false;if(animationId)cancelAnimationFrame(animationId);
+ if(win&&!rewardGiven){rewardGiven=true;coins+=25;if(level<100)level++;if(duo)relics++;save();updateStats();}
+ $('result').style.display='block';$('resultTitle').innerText=win?'🏆 ПОБЕДА!':'💀 ПОРАЖЕНИЕ';$('resultTitle').style.color=win?'#00eaff':'#ff365d';
+ $('resultText').innerText=win?'Получено +25 монет'+(duo?' и +1 Реликвия ®!':'!')+' Текущий уровень: '+level:'Бой окончен. Попробуй ещё раз!';
+}
+function damageFighter(f){
+ if(f.down)return;f.hp-=15;createParticles(f.x,f.y,'#ff365d',10);
+ if(f.hp<=0){f.hp=0;f.down=true;if(f===player){down1=true;respawnTimer=15;}else{down2=true;allyRespawn=15;}createParticles(f.x,f.y,'#ffffff',25);}updateBars();
+}
+function updateRespawns(dt){
+ if(down1){respawnTimer-=dt;if(respawnTimer<=0){down1=false;player.down=false;player.hp=100;player.x=100;player.y=270;createParticles(player.x,player.y,player.color,20);}}
+ if(duo&&down2){allyRespawn-=dt;if(allyRespawn<=0){down2=false;ally.down=false;ally.hp=100;ally.x=130;ally.y=350;createParticles(ally.x,ally.y,ally.color,20);}}
+ if(!duo&&down1){finish(false);return;}
+ if(duo&&down1&&down2){finish(false);return;}
+}
+function shoot(){
+ if(!running||down1)return;
+ let now=performance.now(),w=weaponData[selectedWeapon];if(now-lastShot<w.cooldown)return;lastShot=now;
+ let a=Math.atan2(mouse.y-player.y,mouse.x-player.x);
+ for(let i=0;i<w.count;i++){let angle=a+(Math.random()-.5)*w.spread;bullets.push({x:player.x,y:player.y,vx:Math.cos(angle)*w.speed,vy:Math.sin(angle)*w.speed,damage:w.damage,color:w.color,radius:w.radius,owner:'local'});}
+}
+function applyBossDamage(amount){
+ if(onlineMode){if(socket&&socket.connected)socket.emit('bossDamage',{damage:amount});}
+ else boss.hp=Math.max(0,boss.hp-amount);
+}
+function gameLoop(){
+ if(!running)return;
+ let now=performance.now(),dt=Math.min((now-lastTime)/16.67,2);lastTime=now;
+ ctx.clearRect(0,0,900,550);ctx.fillStyle='#0c1125';ctx.fillRect(0,0,900,550);
+ ctx.strokeStyle='#1b2942';for(let x=0;x<900;x+=40){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,550);ctx.stroke();}for(let y=0;y<550;y+=40){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(900,y);ctx.stroke();}
+ updateRespawns(dt);if(!running)return;
+ if(!down1){
+  if(keys.KeyW||keys.ArrowUp)player.y-=player.speed*dt;if(keys.KeyS||keys.ArrowDown)player.y+=player.speed*dt;
+  if(keys.KeyA||keys.ArrowLeft)player.x-=player.speed*dt;if(keys.KeyD||keys.ArrowRight)player.x+=player.speed*dt;
+  player.x=Math.max(20,Math.min(880,player.x));player.y=Math.max(20,Math.min(530,player.y));
+ }
+ if(!onlineMode||onlineHost){
+  let target=!down1?player:null;
+  if(target){let dx=target.x-boss.x,dy=target.y-boss.y,d=Math.hypot(dx,dy)||1;boss.x+=dx/d*boss.speed*dt;boss.y+=dy/d*boss.speed*dt;}
+  if(now-boss.lastAttack>boss.attackCooldown){
+   boss.lastAttack=now;let targets=[];if(!down1)targets.push(player);if(duo&&!down2)targets.push(ally);
+   if(targets.length){let t=targets[Math.floor(Math.random()*targets.length)],a=Math.atan2(t.y-boss.y,t.x-boss.x);for(let i=-1;i<=1;i++){let angle=a+i*.18;enemyBullets.push({x:boss.x,y:boss.y,vx:Math.cos(angle)*4,vy:Math.sin(angle)*4,radius:7});}}
+  }
+  if(onlineMode&&socket&&socket.connected&&now-lastBossSent>60){lastBossSent=now;socket.emit('bossState',{x:boss.x,y:boss.y});}
+ }
+ if(duo&&!onlineMode&&!down2){
+  let dx=player.x-ally.x,dy=player.y-ally.y,d=Math.hypot(dx,dy);
+  if(d>90){ally.x+=dx/d*ally.speed*dt;ally.y+=dy/d*ally.speed*dt;}
+  if(now-(ally.lastShot||0)>650){ally.lastShot=now;let a=Math.atan2(boss.y-ally.y,boss.x-ally.x);bullets.push({x:ally.x,y:ally.y,vx:Math.cos(a)*8,vy:Math.sin(a)*8,damage:8,color:'#ffcf4a',radius:5,owner:'ally'});}
+ }
+ if(!down1&&Math.hypot(player.x-boss.x,player.y-boss.y)<player.radius+boss.radius)damageFighter(player);
+ if(duo&&!onlineMode&&!down2&&Math.hypot(ally.x-boss.x,ally.y-boss.y)<ally.radius+boss.radius)damageFighter(ally);
+ for(let i=bullets.length-1;i>=0;i--){
+  let b=bullets[i];b.x+=b.vx*dt;b.y+=b.vy*dt;
+  ctx.beginPath();ctx.arc(b.x,b.y,b.radius,0,Math.PI*2);ctx.fillStyle=b.color;ctx.fill();
+  if(Math.hypot(b.x-boss.x,b.y-boss.y)<boss.radius+b.radius){applyBossDamage(b.damage);createParticles(b.x,b.y,b.color,7);bullets.splice(i,1);continue;}
+  if(b.x<0||b.x>900||b.y<0||b.y>550)bullets.splice(i,1);
+ }
+ for(let i=enemyBullets.length-1;i>=0;i--){
+  let b=enemyBullets[i];b.x+=b.vx*dt;b.y+=b.vy*dt;ctx.beginPath();ctx.arc(b.x,b.y,b.radius,0,Math.PI*2);ctx.fillStyle='#ff365d';ctx.fill();
+  if(!down1&&Math.hypot(b.x-player.x,b.y-player.y)<player.radius+b.radius){damageFighter(player);enemyBullets.splice(i,1);continue;}
+  if(b.x<0||b.x>900||b.y<0||b.y>550)enemyBullets.splice(i,1);
+ }
+ for(let i=particles.length-1;i>=0;i--){let p=particles[i];p.x+=p.vx*dt
