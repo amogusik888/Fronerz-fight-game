@@ -310,3 +310,29 @@ function gameLoop(){
   if(b.x<0||b.x>900||b.y<0||b.y>550)enemyBullets.splice(i,1);
  }
  for(let i=particles.length-1;i>=0;i--){let p=particles[i];p.x+=p.vx*dt
+                                         function drawFighter(f,label){if(f.down)return;ctx.beginPath();ctx.arc(f.x,f.y,f.radius,0,Math.PI*2);ctx.fillStyle=f.color;ctx.fill();ctx.strokeStyle='white';ctx.lineWidth=2;ctx.stroke();ctx.fillStyle='white';ctx.font='12px Arial';ctx.fillText(label,f.x-20,f.y-26);}
+ drawFighter(player,'ТЫ');
+ if(onlineMode&&remotePlayer){ctx.beginPath();ctx.arc(remotePlayer.x,remotePlayer.y,18,0,Math.PI*2);ctx.fillStyle=remotePlayer.color||'#ffb52e';ctx.fill();ctx.strokeStyle='white';ctx.stroke();ctx.fillStyle='white';ctx.fillText('ДРУГ',remotePlayer.x-20,remotePlayer.y-26);}
+ if(duo&&!onlineMode)drawFighter(ally,'СОЮЗНИК');
+ ctx.beginPath();ctx.arc(boss.x,boss.y,boss.radius,0,Math.PI*2);ctx.fillStyle='#ff365d';ctx.fill();ctx.strokeStyle='#ffad35';ctx.lineWidth=4;ctx.stroke();
+ ctx.fillStyle='white';ctx.fillRect(boss.x-16,boss.y-9,9,9);ctx.fillRect(boss.x+8,boss.y-9,9,9);
+ if(onlineMode&&socket&&socket.connected&&now-lastStateSent>100){lastStateSent=now;socket.emit('playerState',{x:player.x,y:player.y,hp:player.hp,down:down1,color:player.color});}
+ if(down1){ctx.fillStyle='white';ctx.font='16px Arial';ctx.fillText('Возрождение: '+Math.ceil(respawnTimer)+'с',20,30);}
+ updateBars();
+ if(boss.hp<=0){finish(true);return;}
+ animationId=requestAnimationFrame(gameLoop);
+}
+canvas.addEventListener('pointermove',e=>{let r=canvas.getBoundingClientRect();mouse.x=(e.clientX-r.left)*900/r.width;mouse.y=(e.clientY-r.top)*550/r.height;});
+canvas.addEventListener('pointerdown',e=>{mouse.down=true;let r=canvas.getBoundingClientRect();mouse.x=(e.clientX-r.left)*900/r.width;mouse.y=(e.clientY-r.top)*550/r.height;});
+window.addEventListener('pointerup',()=>mouse.down=false);
+window.addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='Space'){e.preventDefault();shoot();}});
+window.addEventListener('keyup',e=>keys[e.code]=false);
+document.querySelectorAll('[data-key]').forEach(btn=>{
+ let k=btn.dataset.key;
+ btn.addEventListener('pointerdown',e=>{e.preventDefault();keys[k]=true;});
+ ['pointerup','pointerleave','pointercancel'].forEach(ev=>btn.addEventListener(ev,()=>keys[k]=false));
+});
+$('mobileFire').addEventListener('pointerdown',e=>{e.preventDefault();shoot();});
+</script>
+</body>
+</html>
