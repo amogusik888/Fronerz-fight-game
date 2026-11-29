@@ -309,8 +309,8 @@ function gameLoop(){
   if(!down1&&Math.hypot(b.x-player.x,b.y-player.y)<player.radius+b.radius){damageFighter(player);enemyBullets.splice(i,1);continue;}
   if(b.x<0||b.x>900||b.y<0||b.y>550)enemyBullets.splice(i,1);
  }
- for(let i=particles.length-1;i>=0;i--){let p=particles[i];p.x+=p.vx*dt
-                                         function drawFighter(f,label){if(f.down)return;ctx.beginPath();ctx.arc(f.x,f.y,f.radius,0,Math.PI*2);ctx.fillStyle=f.color;ctx.fill();ctx.strokeStyle='white';ctx.lineWidth=2;ctx.stroke();ctx.fillStyle='white';ctx.font='12px Arial';ctx.fillText(label,f.x-20,f.y-26);}
+ for(let i=particles.length-1;i>=0;i--){let p=particles[i];p.x+=p.vx*dt;p.y+=p.vy*dt;p.life-=.035*dt;ctx.globalAlpha=Math.max(0,p.life);ctx.fillStyle=p.color;ctx.fillRect(p.x,p.y,5,5);ctx.globalAlpha=1;if(p.life<=0)particles.splice(i,1);}
+  function drawFighter(f,label){if(f.down)return;ctx.beginPath();ctx.arc(f.x,f.y,f.radius,0,Math.PI*2);ctx.fillStyle=f.color;ctx.fill();ctx.strokeStyle='white';ctx.lineWidth=2;ctx.stroke();ctx.fillStyle='white';ctx.font='12px Arial';ctx.fillText(label,f.x-20,f.y-26);}
  drawFighter(player,'ТЫ');
  if(onlineMode&&remotePlayer){ctx.beginPath();ctx.arc(remotePlayer.x,remotePlayer.y,18,0,Math.PI*2);ctx.fillStyle=remotePlayer.color||'#ffb52e';ctx.fill();ctx.strokeStyle='white';ctx.stroke();ctx.fillStyle='white';ctx.fillText('ДРУГ',remotePlayer.x-20,remotePlayer.y-26);}
  if(duo&&!onlineMode)drawFighter(ally,'СОЮЗНИК');
