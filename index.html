@@ -135,7 +135,7 @@ let player,ally,boss,bullets=[],enemyBullets=[],particles=[],keys={};
 let mouse={x:700,y:250,down:false},duo=false,running=false,animationId;
 let lastShot=0,lastTime=0,respawnTimer=0,allyRespawn=0,down1=false,down2=false,rewardGiven=false;
 let socket=null,onlineMode=false,onlineHost=false,onlineRoomCode='',remotePlayer=null;
-let lastStateSent=0,lastBossSent=0,lastEnemyShot=0,onlineStarted=false;
+let lastStateSent=0,lastBossSent=0,lastEnemyShot=0,onlineStarted=false,onlineStartRequested=false;
 const weaponData={
 pistol:{name:'Пистолет',price:0,damage:15,speed:9,cooldown:250,count:1,spread:.04,color:'#00eaff',radius:5},
 shotgun:{name:'Дробовик',price:100,damage:12,speed:8,cooldown:700,count:6,spread:.55,color:'#ffb347',radius:5},
