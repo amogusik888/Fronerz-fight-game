@@ -1,9 +1,12 @@
 const express = require("express");
 const http = require("http");
 const { Server } = require("socket.io");
+const path = require("path");
 
 const app = express();
 const server = http.createServer(app);
+
+app.use(express.static(__dirname));
 
 const io = new Server(server, {
   cors: {
@@ -20,7 +23,7 @@ app.get("/health", (_req, res) => {
 });
 
 app.get("/", (_req, res) => {
-  res.status(200).send("FRONERZ FIGHT GAME server is running.");
+  res.sendFile(path.join(__dirname, "index.html"));
 });
 
 const rooms = new Map();
@@ -141,23 +144,14 @@ io.on("connection", (socket) => {
     }
 
     emitRoomUpdate(code);
-  });
 
-  socket.on("startOnlineGame", (data) => {
-    const code = socket.data.roomCode;
-    const room = code && rooms.get(code);
-    if (!room || room.players.size !== 2 || room.started) return;
-
-    room.started = true;
-    const requestedHp = Number(data && data.bossHp);
-    room.bossHp = Number.isFinite(requestedHp) && requestedHp > 0
-      ? requestedHp
-      : 150;
-    room.bossMaxHp = room.bossHp;
-
-    io.to(code).emit("onlineGameStarted", {
-      bossHp: room.bossHp
-    });
+    // Запуск матча выполняет сервер, а не один из клиентов.
+    if (room.players.size === 2 && !room.started) {
+      room.started = true;
+      io.to(code).emit("onlineGameStarted", {
+        bossHp: room.bossHp
+      });
+    }
   });
 
   socket.on("playerState", (state) => {
