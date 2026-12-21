@@ -30,6 +30,9 @@ h2{color:#ffcf4a}
 .color{width:45px;height:45px;border:3px solid white;border-radius:50%;display:inline-block;cursor:pointer;margin:7px}
 #controls button{min-width:55px;touch-action:none}
 #onlineRoomCode{font-size:25px;color:#ffcf4a;font-weight:bold;letter-spacing:4px}
+.chatBox{height:150px;overflow-y:auto;text-align:left;background:#0b1328;border:1px solid #30466b;border-radius:10px;padding:9px;margin:8px auto;max-width:560px;word-break:break-word}
+.chatLine{padding:4px 2px;border-bottom:1px solid #263653;font-size:13px}
+.chatLine b{color:#ffcf4a}.chatControls{display:flex;gap:4px;justify-content:center;flex-wrap:wrap}.chatControls input{flex:1;min-width:130px;width:auto}
 </style>
 </head>
 <body>
@@ -70,6 +73,9 @@ h2{color:#ffcf4a}
 <p id="onlineStatus" class="small">Создай комнату или введи код друга.</p>
 <p id="onlineRoomCode"></p>
 <p id="onlinePlayers" class="small"></p>
+<h3>ЧАТ ЛОББИ</h3>
+<div id="normalChat" class="chatBox"></div>
+<div class="chatControls"><input id="normalChatInput" maxlength="180" placeholder="Сообщение..."><button onclick="sendLobbyChat('normalChatInput')">ОТПРАВИТЬ</button></div>
 </div>
 <div class="panel">
 <h2>НОВОГОДНИЙ БОСС — ОНЛАЙН НА 5 ИГРОКОВ</h2>
@@ -98,6 +104,9 @@ h2{color:#ffcf4a}
 <p id="christmasRoomCode" style="font-size:28px;color:#ffcf4a;font-weight:bold;letter-spacing:4px">------</p>
 <p id="christmasPlayerCount">Игроки: 1/5</p>
 <div id="christmasPlayerList" class="small"></div>
+<h3>ЧАТ КОМАНДЫ</h3>
+<div id="christmasChat" class="chatBox"></div>
+<div class="chatControls"><input id="christmasChatInput" maxlength="180" placeholder="Сообщение..."><button onclick="sendLobbyChat('christmasChatInput')">ОТПРАВИТЬ</button></div>
 <p id="christmasLobbyStatus" class="small">Ожидание игроков...</p>
 <button id="christmasStartButton" onclick="startChristmasBoss()">СТАРТ</button>
 <button onclick="leaveChristmasLobby()">ВЫЙТИ ИЗ ЛОББИ</button>
@@ -209,6 +218,7 @@ let inventory=['pistol'],skin='#00eaff',unlockedSkins=['#00eaff'],friends=[],sel
 let player,ally,boss,bullets=[],enemyBullets=[],particles=[],keys={};
 let mouse={x:700,y:250,down:false},duo=false,running=false,animationId;
 let lastShot=0,lastTime=0,respawnTimer=0,allyRespawn=0,down1=false,down2=false,rewardGiven=false;
+let respawnEndsAt=0;
 let socket=null,onlineMode=false,onlineHost=false,onlineRoomCode='',remotePlayer=null;
 let christmasMode=false,remotePlayers={};
 let lastStateSent=0,lastBossSent=0,lastEnemyShot=0,onlineStarted=false,onlineStartRequested=false;
@@ -295,6 +305,25 @@ function addFriend(){let id=$('friendID').value.trim();if(!id||id===account.id){
 function renderFriends(){$('friendList').innerHTML=friends.length?friends.map(id=>'<div class="card">👤 '+id+'</div>').join(''):'Пока нет друзей.';}
 function inviteFriend(){let id=$('inviteID').value.trim();$('inviteMsg').innerText=friends.includes(id)?'Отправь другу код созданной онлайн-комнаты.':'Сначала добавь друга!';}
 
+function addChatLine(data){
+ if(!data)return;
+ const name=String(data.name||'Игрок').replace(/[&<>"']/g,'');
+ const message=String(data.message||'').replace(/[&<>"']/g,'');
+ ['normalChat','christmasChat'].forEach(id=>{
+  const box=$(id);if(!box)return;
+  const line=document.createElement('div');line.className='chatLine';
+  const who=document.createElement('b');who.textContent=name+': ';
+  line.appendChild(who);line.appendChild(document.createTextNode(message));box.appendChild(line);
+  while(box.children.length>60)box.removeChild(box.firstChild);
+  box.scrollTop=box.scrollHeight;
+ });
+}
+function sendLobbyChat(inputId){
+ const input=$(inputId),message=input.value.trim();
+ if(!message||!socket||!socket.connected||!onlineRoomCode)return;
+ socket.emit('lobbyChat',{message});input.value='';
+}
+
 function connectSocket(){
  return new Promise((resolve,reject)=>{
   if(socket&&socket.connected){resolve();return;}
@@ -333,22 +362,35 @@ function connectSocket(){
    remotePlayers[state.id]=state;
    remotePlayer=state;
   });
+  socket.on('lobbyChatMessage',addChatLine);
+  socket.on('teamCombatState',data=>{
+   if(!data||!Array.isArray(data.players))return;
+   data.players.forEach(p=>{if(p.id!==socket.id)remotePlayers[p.id]=p;});
+  });
+  socket.on('playerRespawn',()=>{
+   if(!player)return;
+   down1=false;player.down=false;player.hp=100;player.x=100;player.y=270;respawnTimer=0;respawnEndsAt=0;
+   createParticles(player.x,player.y,player.color,20);updateBars();
+  });
+  socket.on('teamDefeated',()=>{if(running)finish(false);});
   socket.on('bossState',state=>{if(onlineMode&&!onlineHost&&boss){boss.x=state.x;boss.y=state.y;}});
   socket.on('bossHp',data=>{if(onlineMode&&boss){boss.hp=data.hp;boss.maxHp=data.maxHp;updateBars();}});
+   socket.on('christmasBossHp',data=>{if(onlineMode&&boss){boss.hp=data.hp;boss.maxHp=data.maxHp;updateBars();}});
   socket.on('disconnect',()=>{if(onlineMode)$('gameInfo').innerText='Соединение с сервером потеряно.';});
  });
 }
 async function createOnlineRoom(){
  try{
   $('onlineStatus').innerText='Подключение...';await connectSocket();
-  socket.emit('createRoom',{name:account.name},result=>{
-   if(!result||!result.ok){$('onlineStatus').innerText=result?.error||'Ошибка';return;}
-   onlineMode=true;onlineHost=true;onlineRoomCode=result.code;onlineStarted=false;
-   $('onlineRoomCode').innerText='КОД: '+result.code;
-   $('onlineStatus').innerText='Отправь код другу и дождись подключения.';
+     socket.emit('createRoom',{name:account.name},result=>{
+    if(!result||!result.ok){$('onlineStatus').innerText=result?.error||'Ошибка';return;}
+    onlineMode=true;onlineHost=true;onlineRoomCode=result.code;onlineStarted=false;
+    $('onlineRoomCode').innerText='КОД: '+result.code;
+    $('onlineStatus').innerText='Отправь код другу и дождись подключения.';
   });
  }catch(e){$('onlineStatus').innerText=e.message;}
 }
+
 async function joinOnlineRoom(){
  let code=$('onlineCode').value.trim().toUpperCase();
  if(code.length!==6){$('onlineStatus').innerText='Введи шестизначный код.';return;}
@@ -388,7 +430,7 @@ async function joinChristmasRoom(){
   socket.emit('joinChristmasRoom',{code,name:account.name},result=>{
    if(!result||!result.ok){$('christmasMenuStatus').innerText=result?.error||'Комната не найдена';return;}
    onlineMode=true;onlineHost=false;christmasMode=true;
-      onlineRoomCode=result.code;onlineStarted=false;remotePlayers={};
+   onlineRoomCode=result.code;onlineStarted=false;remotePlayers={};
    $('christmasRoomCode').innerText=result.code;
    $('christmasStartButton').style.display='none';
    $('christmasLobbyStatus').innerText='Ты подключился. Ожидай старта создателем.';
@@ -419,7 +461,7 @@ function startGame(isDuo,isOnline=false,onlineHp=150){
  player=makeFighter(150,270,skin);ally=makeFighter(110,350,'#ffb52e');
  let hp=onlineMode?onlineHp:150+(level-1)*35;
  boss={x:700,y:275,radius:32,hp,maxHp:hp,speed:1.5+level*.045,lastAttack:Date.now(),attackCooldown:Math.max(500,1200-level*5)};
- bullets=[];enemyBullets=[];particles=[];down1=false;down2=false;respawnTimer=0;allyRespawn=0;lastShot=0;rewardGiven=false;lastEnemyShot=0;
+ bullets=[];enemyBullets=[];particles=[];down1=false;down2=false;respawnTimer=0;respawnEndsAt=0;allyRespawn=0;lastShot=0;rewardGiven=false;lastEnemyShot=0;
  running=true;$('menu').style.display='none';$('game').style.display='block';$('result').style.display='none';
  $('allyHud').style.display=duo?'block':'none';
  $('bossName').innerText=christmasMode?'НОВОГОДНИЙ БОСС • ДЕД МОРОЗ-СТРАЖ':(onlineMode?'ОНЛАЙН-БОЙ • СТРАЖ АРЕНЫ':'СТРАЖ АРЕНЫ • УРОВЕНЬ '+level);
@@ -443,13 +485,24 @@ function finish(win){
 }
 function damageFighter(f){
  if(f.down)return;f.hp-=15;createParticles(f.x,f.y,'#ff365d',10);
- if(f.hp<=0){f.hp=0;f.down=true;if(f===player){down1=true;respawnTimer=15;}else{down2=true;allyRespawn=15;}createParticles(f.x,f.y,'#ffffff',25);}updateBars();
+ if(f.hp<=0){
+  f.hp=0;f.down=true;
+  if(f===player){
+   down1=true;respawnTimer=10;respawnEndsAt=Date.now()+10000;
+   if(onlineMode&&socket&&socket.connected)socket.emit('playerDown');
+  }else{down2=true;allyRespawn=10;}
+  createParticles(f.x,f.y,'#ffffff',25);
+ }
+ updateBars();
 }
 function updateRespawns(dt){
- if(down1){respawnTimer-=dt;if(respawnTimer<=0){down1=false;player.down=false;player.hp=100;player.x=100;player.y=270;createParticles(player.x,player.y,player.color,20);}}
- if(duo&&down2){allyRespawn-=dt;if(allyRespawn<=0){down2=false;ally.down=false;ally.hp=100;ally.x=130;ally.y=350;createParticles(ally.x,ally.y,ally.color,20);}}
- if(!duo&&down1){finish(false);return;}
- if(duo&&down1&&down2){finish(false);return;}
+ if(down1){
+  if(!onlineMode){respawnTimer-=dt;if(respawnTimer<=0&&duo){down1=false;player.down=false;player.hp=100;player.x=100;player.y=270;createParticles(player.x,player.y,player.color,20);}}
+  else respawnTimer=Math.max(0,(respawnEndsAt-Date.now())/1000);
+ }
+ if(duo&&!onlineMode&&down2){allyRespawn-=dt;if(allyRespawn<=0){down2=false;ally.down=false;ally.hp=100;ally.x=130;ally.y=350;createParticles(ally.x,ally.y,ally.color,20);}}
+ if(!onlineMode&&!duo&&down1){finish(false);return;}
+ if(!onlineMode&&duo&&down1&&down2){finish(false);return;}
 }
 function shoot(){
  if(!running||down1)return;
@@ -461,6 +514,22 @@ function applyBossDamage(amount){
  if(onlineMode){if(socket&&socket.connected)socket.emit('bossDamage',{damage:amount});}
  else boss.hp=Math.max(0,boss.hp-amount);
 }
+function drawBoss(){
+ ctx.beginPath();ctx.arc(boss.x,boss.y,boss.radius,0,Math.PI*2);ctx.fillStyle=christmasMode?'#b9e8ff':'#ff365d';ctx.fill();
+ ctx.strokeStyle=christmasMode?'#ffffff':'#ffad35';ctx.lineWidth=4;ctx.stroke();
+ ctx.fillStyle=christmasMode?'#17345b':'white';ctx.fillRect(boss.x-16,boss.y-9,9,9);ctx.fillRect(boss.x+8,boss.y-9,9,9);
+ if(christmasMode){
+  // Шапка и помпон
+  ctx.fillStyle='#c62828';ctx.beginPath();ctx.moveTo(boss.x-25,boss.y-boss.radius+5);ctx.lineTo(boss.x+20,boss.y-boss.radius-12);ctx.lineTo(boss.x+15,boss.y-boss.radius+12);ctx.closePath();ctx.fill();
+  ctx.fillStyle='white';ctx.beginPath();ctx.arc(boss.x+20,boss.y-boss.radius-12,5,0,Math.PI*2);ctx.fill();
+  // Белая опушка и праздничный шарф
+  ctx.strokeStyle='white';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(boss.x-25,boss.y-boss.radius+8);ctx.lineTo(boss.x+22,boss.y-boss.radius-7);ctx.stroke();
+  ctx.fillStyle='#c62828';ctx.fillRect(boss.x-25,boss.y+13,50,8);
+  ctx.fillStyle='#f6d365';ctx.beginPath();ctx.arc(boss.x-27,boss.y-24,3,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#65e6ff';ctx.beginPath();ctx.arc(boss.x+27,boss.y-22,3,0,Math.PI*2);ctx.fill();
+ }
+}
+
 function gameLoop(){
  if(!running)return;
  let now=performance.now(),dt=Math.min((now-lastTime)/16.67,2);lastTime=now;
@@ -513,8 +582,7 @@ function gameLoop(){
   });
  }
  if(duo&&!onlineMode)drawFighter(ally,'СОЮЗНИК');
- ctx.beginPath();ctx.arc(boss.x,boss.y,boss.radius,0,Math.PI*2);ctx.fillStyle='#ff365d';ctx.fill();ctx.strokeStyle='#ffad35';ctx.lineWidth=4;ctx.stroke();
- ctx.fillStyle='white';ctx.fillRect(boss.x-16,boss.y-9,9,9);ctx.fillRect(boss.x+8,boss.y-9,9,9);
+ drawBoss();
  if(onlineMode&&socket&&socket.connected&&now-lastStateSent>100){lastStateSent=now;socket.emit('playerState',{x:player.x,y:player.y,hp:player.hp,down:down1,color:player.color});}
  if(down1){ctx.fillStyle='white';ctx.font='16px Arial';ctx.fillText('Возрождение: '+Math.ceil(respawnTimer)+'с',20,30);}
  updateBars();
@@ -532,6 +600,7 @@ document.querySelectorAll('[data-key]').forEach(btn=>{
  ['pointerup','pointerleave','pointercancel'].forEach(ev=>btn.addEventListener(ev,()=>keys[k]=false));
 });
 $('mobileFire').addEventListener('pointerdown',e=>{e.preventDefault();shoot();});
+['normalChatInput','christmasChatInput'].forEach(id=>$(id).addEventListener('keydown',e=>{if(e.key==='Enter')sendLobbyChat(id);}));
 </script>
 </body>
 </html>
