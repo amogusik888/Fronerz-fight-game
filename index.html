@@ -224,10 +224,8 @@ function connectSocket(){
   socket.once('connect_error',()=>reject(new Error('Не удалось подключиться к серверу.')));
   socket.on('roomUpdate',room=>{
    $('onlinePlayers').innerText='Игроки: '+room.players.length+'/2';
-   if(room.players.length===2 && onlineHost && !onlineStarted){
-    onlineStarted=true;
+   if(room.players.length===2){
     $('onlineStatus').innerText='Оба игрока подключились. Запускаем бой...';
-    socket.emit('startOnlineGame',{bossHp:150});
    }
   });
   socket.on('onlineGameStarted',data=>{
@@ -333,7 +331,7 @@ function gameLoop(){
    boss.lastAttack=now;let targets=[];if(!down1)targets.push(player);if(duo&&!down2)targets.push(ally);
       if(targets.length){let t=targets[Math.floor(Math.random()*targets.length)],a=Math.atan2(t.y-boss.y,t.x-boss.x);for(let i=-1;i<=1;i++){let angle=a+i*.18;enemyBullets.push({x:boss.x,y:boss.y,vx:Math.cos(angle)*4,vy:Math.sin(angle)*4,radius:7});}}
   }
-  if(onlineMode&&socket&&socket.connected&&now-lastBossSent>60){lastBossSent=now;socket.emit('bossState',{x:boss.x,y:boss.y});}
+    if(onlineMode&&socket&&socket.connected&&now-lastBossSent>60){lastBossSent=now;socket.emit('bossState',{x:boss.x,y:boss.y});}
  }
  if(duo&&!onlineMode&&!down2){
   let dx=player.x-ally.x,dy=player.y-ally.y,d=Math.hypot(dx,dy);
