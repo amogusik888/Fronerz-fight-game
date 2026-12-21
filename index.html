@@ -84,6 +84,7 @@ h2{color:#ffcf4a}
 <button onclick="showPage('shop')">🛒 МАГАЗИН</button>
 <button onclick="showPage('friends')">👥 ДРУЗЬЯ</button>
 <button onclick="showPage('skins')">🎨 СКИНЫ</button>
+<button onclick="showPage('advent')">АДВЕНТ-КАЛЕНДАРЬ</button>
 <button onclick="logout()">🚪 ВЫЙТИ</button>
 </div>
 </div>
@@ -112,6 +113,15 @@ h2{color:#ffcf4a}
 <h1>🎨 МАГАЗИН СКИНОВ</h1><p>® Реликвии: <b id="skinRelics"></b></p>
 <div class="panel"><h2>ЦВЕТ ПЕРСОНАЖА</h2><div id="skinItems"></div></div>
 <button onclick="showPage('menu')">⬅ НАЗАД</button>
+</div>
+<div id="advent" class="page">
+<h1>АДВЕНТ-КАЛЕНДАРЬ</h1>
+<p>Открывай подарок за каждый наступивший день декабря до 24 числа.</p>
+<div class="panel">
+<p id="adventStatus" class="small"></p>
+<div id="adventGrid" class="menu"></div>
+</div>
+<button onclick="showPage('menu')">НАЗАД</button>
 </div>
 <div id="friends" class="page">
 <h1>👥 ДРУЗЬЯ</h1>
@@ -210,29 +220,77 @@ rocket:{name:'Ракетомёт',price:350,damage:80,speed:5,cooldown:1000,coun
 plasma:{name:'Плазма',price:600,damage:110,speed:10,cooldown:850,count:1,spread:.02,color:'#9d63ff',radius:13}
 };
 const skinColors=['#00eaff','#ff365d','#a855f7','#00ed80','#ffb52e','#ffffff','#ff62d5'];
+const festiveSkins=[
+ {color:'#c62828',name:'Санта'},
+ {color:'#1b8f4b',name:'Ёлка'},
+ {color:'#d8f3ff',name:'Снежинка'},
+ {color:'#d4af37',name:'Золотой праздник'}
+];
+let adventClaims=[];
 
-function save(){if(!account)return;Object.assign(account,{level,coins,relics,inventory,skin,unlockedSkins,friends});localStorage.setItem('arena_'+account.name,JSON.stringify(account));}
+function save(){if(!account)return;Object.assign(account,{level,coins,relics,inventory,skin,unlockedSkins,friends,adventClaims});localStorage.setItem('arena_'+account.name,JSON.stringify(account));}
 function register(){
 let name=$('username').value.trim(),pass=$('password').value;
 if(name.length<3||pass.length<4){$('loginMsg').innerText='Имя от 3 символов, пароль от 4.';return;}
 if(localStorage.getItem('arena_'+name)){$('loginMsg').innerText='Такой аккаунт уже существует!';return;}
-account={name,password:pass,id:'AB'+Math.random().toString(36).substring(2,8).toUpperCase(),level:1,coins:0,relics:0,inventory:['pistol'],skin:'#00eaff',unlockedSkins:['#00eaff'],friends:[]};save();loadMenu();
+account={name,password:pass,id:'AB'+Math.random().toString(36).substring(2,8).toUpperCase(),level:1,coins:0,relics:0,inventory:['pistol'],skin:'#00eaff',unlockedSkins:['#00eaff'],friends:[],adventClaims:[]};adventClaims=[];save();loadMenu();
 }
 function loginUser(){
 let name=$('username').value.trim(),pass=$('password').value,data=localStorage.getItem('arena_'+name);
 if(!data){$('loginMsg').innerText='Аккаунт не найден!';return;}
 let a=JSON.parse(data);if(a.password!==pass){$('loginMsg').innerText='Неверный пароль!';return;}
-account=a;level=a.level||1;coins=a.coins||0;relics=a.relics||0;inventory=a.inventory||['pistol'];skin=a.skin||'#00eaff';unlockedSkins=a.unlockedSkins||['#00eaff'];friends=a.friends||[];loadMenu();
+account=a;level=a.level||1;coins=a.coins||0;relics=a.relics||0;inventory=a.inventory||['pistol'];skin=a.skin||'#00eaff';unlockedSkins=a.unlockedSkins||['#00eaff'];friends=a.friends||[];adventClaims=a.adventClaims||[];loadMenu();
 }
 function loadMenu(){$('login').style.display='none';showPage('menu');$('welcome').innerText='👤 '+account.name;$('myID').innerText=account.id;updateStats();}
 function logout(){save();if(socket)socket.disconnect();account=null;document.querySelectorAll('.page').forEach(p=>p.style.display='none');$('login').style.display='block';}
 function updateStats(){$('coins').innerText=coins;$('relics').innerText=relics;$('level').innerText=level;$('shopCoins').innerText=coins;$('skinRelics').innerText=relics;}
-function showPage(id){document.querySelectorAll('.page').forEach(p=>p.style.display='none');$(id).style.display='block';if(id==='shop')renderShop();if(id==='skins')renderSkins();if(id==='friends')renderFriends();updateStats();}
+function showPage(id){document.querySelectorAll('.page').forEach(p=>p.style.display='none');$(id).style.display='block';if(id==='shop')renderShop();if(id==='skins')renderSkins();if(id==='advent')renderAdvent();if(id==='friends')renderFriends();updateStats();}
 function renderShop(){let html='';for(let id in weaponData){let w=weaponData[id],owned=inventory.includes(id);html+=`<div class="card"><h3>${w.name}</h3><p>⚔ Урон: ${w.damage}</p><p>💰 Цена: ${w.price}</p><button ${owned?'disabled':''} onclick="buyWeapon('${id}')">${owned?'КУПЛЕНО':'КУПИТЬ'}</button><button onclick="selectWeapon('${id}')">${selectedWeapon===id?'ВЫБРАНО':'ВЫБРАТЬ'}</button></div>`;}$('shopItems').innerHTML=html;}
 function buyWeapon(id){let w=weaponData[id];if(inventory.includes(id))return;if(coins<w.price){alert('Недостаточно монет!');return;}coins-=w.price;inventory.push(id);save();updateStats();renderShop();}
 function selectWeapon(id){if(!inventory.includes(id))return;selectedWeapon=id;renderShop();}
-function renderSkins(){let html='';skinColors.forEach(c=>{let owned=unlockedSkins.includes(c);html+=`<div class="card"><div class="color" style="background:${c}"></div><p>${c===skin?'Выбран':owned?'Открыт':'10 ®'}</p><button onclick="buySkin('${c}')">${owned?'ВЫБРАТЬ':'КУПИТЬ'}</button></div>`;});$('skinItems').innerHTML=html;}
+function renderSkins(){
+ let out='';
+ skinColors.forEach(c=>{
+  let owned=unlockedSkins.includes(c);
+  out+=`<div class="card"><div class="color" style="background:${c}"></div><p>${c===skin?'Выбран':owned?'Открыт':'10 ®'}</p><button onclick="buySkin('${c}')">${owned?'ВЫБРАТЬ':'КУПИТЬ'}</button></div>`;
+ });
+ out+='<h2>НОВОГОДНИЕ СКИНЫ</h2>';
+ festiveSkins.forEach(item=>{
+  let owned=unlockedSkins.includes(item.color);
+  out+=`<div class="card"><div class="color" style="background:${item.color}"></div><p>${item.name} — ${item.color===skin?'Выбран':owned?'Открыт':'Награда календаря'}</p><button ${owned?'':'disabled'} onclick="buySkin('${item.color}')">${owned?'ВЫБРАТЬ':'ОТКРОЙ В АДВЕНТ-КАЛЕНДАРЕ'}</button></div>`;
+ });
+ $('skinItems').innerHTML=out;
+}
 function buySkin(c){if(!unlockedSkins.includes(c)){if(relics<10){alert('Нужно 10 Реликвий!');return;}relics-=10;unlockedSkins.push(c);}skin=c;save();updateStats();renderSkins();}
+function renderAdvent(){
+ const now=new Date(),month=now.getMonth(),day=now.getDate();
+ $('adventStatus').innerText=month===11?'Доступен подарок за каждый наступивший день декабря.':'Адвент-календарь доступен с 1 по 24 декабря.';
+ let out='';
+ for(let d=1;d<=24;d++){
+  const claimed=adventClaims.includes(d),available=month===11&&day>=d;
+  out+=`<div class="card"><h3>ДЕНЬ ${d}</h3><p>${claimed?'ПОЛУЧЕНО':available?'ПОДАРОК ДОСТУПЕН':'ЕЩЁ ЗАКРЫТО'}</p><button ${claimed||!available?'disabled':''} onclick="claimAdvent(${d})">${claimed?'ОТКРЫТО':available?'ОТКРЫТЬ':'ЗАКРЫТО'}</button></div>`;
+ }
+ $('adventGrid').innerHTML=out;
+}
+function claimAdvent(day){
+ const now=new Date();
+ if(now.getMonth()!==11||now.getDate()<day||day<1||day>24||adventClaims.includes(day))return;
+ adventClaims.push(day);
+ if(day%6===0){
+  const reward=festiveSkins[(day/6)-1];
+  if(reward&&!unlockedSkins.includes(reward.color)){
+   unlockedSkins.push(reward.color);
+   alert('Получен новогодний скин: '+reward.name);
+  }else{
+   coins+=100;alert('Получено 100 монет!');
+  }
+ }else if(day%3===0){
+  relics+=2;alert('Получено 2 реликвии!');
+ }else{
+  coins+=50;alert('Получено 50 монет!');
+ }
+ save();updateStats();renderAdvent();renderSkins();
+}
 function addFriend(){let id=$('friendID').value.trim();if(!id||id===account.id){$('friendMsg').innerText='Неверный ID';return;}if(friends.includes(id)){$('friendMsg').innerText='Друг уже добавлен';return;}friends.push(id);save();renderFriends();$('friendMsg').innerText='ID сохранён в локальном списке!';}
 function renderFriends(){$('friendList').innerHTML=friends.length?friends.map(id=>'<div class="card">👤 '+id+'</div>').join(''):'Пока нет друзей.';}
 function inviteFriend(){let id=$('inviteID').value.trim();$('inviteMsg').innerText=friends.includes(id)?'Отправь другу код созданной онлайн-комнаты.':'Сначала добавь друга!';}
@@ -330,7 +388,7 @@ async function joinChristmasRoom(){
   socket.emit('joinChristmasRoom',{code,name:account.name},result=>{
    if(!result||!result.ok){$('christmasMenuStatus').innerText=result?.error||'Комната не найдена';return;}
    onlineMode=true;onlineHost=false;christmasMode=true;
-   onlineRoomCode=result.code;onlineStarted=false;remotePlayers={};
+      onlineRoomCode=result.code;onlineStarted=false;remotePlayers={};
    $('christmasRoomCode').innerText=result.code;
    $('christmasStartButton').style.display='none';
    $('christmasLobbyStatus').innerText='Ты подключился. Ожидай старта создателем.';
@@ -371,7 +429,7 @@ function startGame(isDuo,isOnline=false,onlineHp=150){
 function backToMenu(){
  running=false;if(animationId)cancelAnimationFrame(animationId);
  if(socket&&onlineMode)socket.emit('leaveRoom');
-  onlineMode=false;onlineHost=false;onlineStarted=false;remotePlayer=null;remotePlayers={};christmasMode=false;
+ onlineMode=false;onlineHost=false;onlineStarted=false;remotePlayer=null;remotePlayers={};christmasMode=false;
  $('game').style.display='none';$('result').style.display='none';$('menu').style.display='block';save();updateStats();
 }
 function restartGame(){if(onlineMode){$('result').style.display='none';$('gameInfo').innerText='Создай новую комнату для следующего онлайн-боя.';return;}startGame(duo);}
@@ -419,9 +477,9 @@ function gameLoop(){
   if(target){let dx=target.x-boss.x,dy=target.y-boss.y,d=Math.hypot(dx,dy)||1;boss.x+=dx/d*boss.speed*dt;boss.y+=dy/d*boss.speed*dt;}
   if(now-boss.lastAttack>boss.attackCooldown){
    boss.lastAttack=now;let targets=[];if(!down1)targets.push(player);if(duo&&!down2)targets.push(ally);
-      if(targets.length){let t=targets[Math.floor(Math.random()*targets.length)],a=Math.atan2(t.y-boss.y,t.x-boss.x);for(let i=-1;i<=1;i++){let angle=a+i*.18;enemyBullets.push({x:boss.x,y:boss.y,vx:Math.cos(angle)*4,vy:Math.sin(angle)*4,radius:7});}}
+   if(targets.length){let t=targets[Math.floor(Math.random()*targets.length)],a=Math.atan2(t.y-boss.y,t.x-boss.x);for(let i=-1;i<=1;i++){let angle=a+i*.18;enemyBullets.push({x:boss.x,y:boss.y,vx:Math.cos(angle)*4,vy:Math.sin(angle)*4,radius:7});}}
   }
-    if(onlineMode&&socket&&socket.connected&&now-lastBossSent>60){lastBossSent=now;socket.emit('bossState',{x:boss.x,y:boss.y});}
+  if(onlineMode&&socket&&socket.connected&&now-lastBossSent>60){lastBossSent=now;socket.emit('bossState',{x:boss.x,y:boss.y});}
  }
  if(duo&&!onlineMode&&!down2){
   let dx=player.x-ally.x,dy=player.y-ally.y,d=Math.hypot(dx,dy);
@@ -439,29 +497,29 @@ function gameLoop(){
  for(let i=enemyBullets.length-1;i>=0;i--){
   let b=enemyBullets[i];b.x+=b.vx*dt;b.y+=b.vy*dt;ctx.beginPath();ctx.arc(b.x,b.y,b.radius,0,Math.PI*2);ctx.fillStyle='#ff365d';ctx.fill();
   if(!down1&&Math.hypot(b.x-player.x,b.y-player.y)<player.radius+b.radius){damageFighter(player);enemyBullets.splice(i,1);continue;}
-     if(b.x<0||b.x>900||b.y<0||b.y>550)enemyBullets.splice(i,1);
+  if(b.x<0||b.x>900||b.y<0||b.y>550)enemyBullets.splice(i,1);
  }
-  for(let i=particles.length-1;i>=0;i--){let p=particles[i];p.x+=p.vx*dt;p.y+=p.vy*dt;p.life-=.035*dt;ctx.globalAlpha=Math.max(0,p.life);ctx.fillStyle=p.color;ctx.fillRect(p.x,p.y,5,5);ctx.globalAlpha=1;if(p.life<=0)particles.splice(i,1);}
-   function drawFighter(f,label){if(f.down)return;ctx.beginPath();ctx.arc(f.x,f.y,f.radius,0,Math.PI*2);ctx.fillStyle=f.color;ctx.fill();ctx.strokeStyle='white';ctx.lineWidth=2;ctx.stroke();ctx.fillStyle='white';ctx.font='12px Arial';ctx.fillText(label,f.x-20,f.y-26);}
-  drawFighter(player,'ТЫ');
-  if(onlineMode){
-    const remotes=Object.keys(remotePlayers).length?Object.values(remotePlayers):(remotePlayer?[remotePlayer]:[]);
-    remotes.forEach((rp,index)=>{
-     if(!rp||rp.down)return;
-     ctx.beginPath();ctx.arc(rp.x,rp.y,18,0,Math.PI*2);
-     ctx.fillStyle=rp.color||'#ffb52e';ctx.fill();
-     ctx.strokeStyle='white';ctx.stroke();ctx.fillStyle='white';
-     ctx.fillText('ИГРОК '+(index+2),rp.x-25,rp.y-26);
-    });
-   }
-  if(duo&&!onlineMode)drawFighter(ally,'СОЮЗНИК');
-  ctx.beginPath();ctx.arc(boss.x,boss.y,boss.radius,0,Math.PI*2);ctx.fillStyle='#ff365d';ctx.fill();ctx.strokeStyle='#ffad35';ctx.lineWidth=4;ctx.stroke();
-  ctx.fillStyle='white';ctx.fillRect(boss.x-16,boss.y-9,9,9);ctx.fillRect(boss.x+8,boss.y-9,9,9);
-  if(onlineMode&&socket&&socket.connected&&now-lastStateSent>100){lastStateSent=now;socket.emit('playerState',{x:player.x,y:player.y,hp:player.hp,down:down1,color:player.color});}
-  if(down1){ctx.fillStyle='white';ctx.font='16px Arial';ctx.fillText('Возрождение: '+Math.ceil(respawnTimer)+'с',20,30);}
-  updateBars();
-  if(boss.hp<=0){finish(true);return;}
-  animationId=requestAnimationFrame(gameLoop);
+ for(let i=particles.length-1;i>=0;i--){let p=particles[i];p.x+=p.vx*dt;p.y+=p.vy*dt;p.life-=.035*dt;ctx.globalAlpha=Math.max(0,p.life);ctx.fillStyle=p.color;ctx.fillRect(p.x,p.y,5,5);ctx.globalAlpha=1;if(p.life<=0)particles.splice(i,1);}
+ function drawFighter(f,label){if(f.down)return;ctx.beginPath();ctx.arc(f.x,f.y,f.radius,0,Math.PI*2);ctx.fillStyle=f.color;ctx.fill();ctx.strokeStyle='white';ctx.lineWidth=2;ctx.stroke();ctx.fillStyle='white';ctx.font='12px Arial';ctx.fillText(label,f.x-20,f.y-26);}
+ drawFighter(player,'ТЫ');
+ if(onlineMode){
+  const remotes=Object.keys(remotePlayers).length?Object.values(remotePlayers):(remotePlayer?[remotePlayer]:[]);
+  remotes.forEach((rp,index)=>{
+   if(!rp||rp.down)return;
+   ctx.beginPath();ctx.arc(rp.x,rp.y,18,0,Math.PI*2);
+   ctx.fillStyle=rp.color||'#ffb52e';ctx.fill();
+   ctx.strokeStyle='white';ctx.stroke();ctx.fillStyle='white';
+   ctx.fillText('ИГРОК '+(index+2),rp.x-25,rp.y-26);
+  });
+ }
+ if(duo&&!onlineMode)drawFighter(ally,'СОЮЗНИК');
+ ctx.beginPath();ctx.arc(boss.x,boss.y,boss.radius,0,Math.PI*2);ctx.fillStyle='#ff365d';ctx.fill();ctx.strokeStyle='#ffad35';ctx.lineWidth=4;ctx.stroke();
+ ctx.fillStyle='white';ctx.fillRect(boss.x-16,boss.y-9,9,9);ctx.fillRect(boss.x+8,boss.y-9,9,9);
+ if(onlineMode&&socket&&socket.connected&&now-lastStateSent>100){lastStateSent=now;socket.emit('playerState',{x:player.x,y:player.y,hp:player.hp,down:down1,color:player.color});}
+ if(down1){ctx.fillStyle='white';ctx.font='16px Arial';ctx.fillText('Возрождение: '+Math.ceil(respawnTimer)+'с',20,30);}
+ updateBars();
+ if(boss.hp<=0){finish(true);return;}
+ animationId=requestAnimationFrame(gameLoop);
 }
 canvas.addEventListener('pointermove',e=>{let r=canvas.getBoundingClientRect();mouse.x=(e.clientX-r.left)*900/r.width;mouse.y=(e.clientY-r.top)*550/r.height;});
 canvas.addEventListener('pointerdown',e=>{mouse.down=true;let r=canvas.getBoundingClientRect();mouse.x=(e.clientX-r.left)*900/r.width;mouse.y=(e.clientY-r.top)*550/r.height;});
