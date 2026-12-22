@@ -474,5 +474,4 @@ io.on('connection', socket => {
 });
 
 server.listen(PORT, () => {
-  console.log(`FRONERZ FIGHT GAME server running on port ${PORT}`);
-});
+console.log(`FRONERZ FIGHT GAME server running on port ${PORT}`);
