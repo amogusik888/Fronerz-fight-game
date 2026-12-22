@@ -3,6 +3,17 @@ const http = require('http');
 const { Server } = require('socket.io');
 const crypto = require('crypto');
 
+const { createClient } = require('@supabase/supabase-js');
+
+if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SECRET_KEY) {
+  throw new Error('Supabase environment variables are missing');
+}
+
+const supabase = createClient(
+  process.env.SUPABASE_URL,
+  process.env.SUPABASE_SECRET_KEY
+);
+
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server, {
