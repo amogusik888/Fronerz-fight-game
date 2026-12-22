@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ARENA BATTLE 3.0</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#080b18;color:white;font-family:Arial;text-align:center}
+#snowOverlay{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:20}
+button,input{padding:12px;border:0;border-radius:10px;margin:5px}
+button{background:#00d9ee;font-weight:bold;cursor:pointer}
+button:disabled{opacity:.4}
+input{background:#202b45;color:white;width:85%;max-width:300px}
+h1{color:#00eaff;text-shadow:0 0 20px #00eaff}
+h2{color:#ffcf4a}
+.page{display:none;padding:20px;min-height:100vh}
+#login{display:block;padding-top:50px}
+.panel{max-width:650px;margin:15px auto;background:#151e36;border:1px solid #30466b;border-radius:18px;padding:20px}
+.menu{display:flex;justify-content:center;flex-wrap:wrap}
+.menu button{min-width:105px}
+.small{color:#9eafce;font-size:13px}
+#canvas{width:min(900px,100%);height:auto;background:#0c1125;border:2px solid #00eaff;border-radius:12px;touch-action:none}
+.bar{height:13px;width:160px;background:#333;border-radius:15px;margin:5px auto;overflow:hidden}
+.fill{height:100%;background:#00e99a;width:100%}
+#bossbar{background:#ff365d}
+.hud{display:flex;justify-content:space-around;flex-wrap:wrap}
+#result{display:none;position:fixed;inset:0;background:#080b18ee;z-index:10;padding-top:25vh}
+.card{display:inline-block;background:#202c49;border:1px solid #405579;border-radius:12px;padding:13px;margin:6px;min-width:130px}
+.color{width:45px;height:45px;border:3px solid white;border-radius:50%;display:inline-block;cursor:pointer;margin:7px}
+#controls button{min-width:55px;touch-action:none}
+#onlineRoomCode{font-size:25px;color:#ffcf4a;font-weight:bold;letter-spacing:4px}
+.chatBox{height:150px;overflow-y:auto;text-align:left;background:#0b1328;border:1px solid #30466b;border-radius:10px;padding:9px;margin:8px auto;max-width:560px;word-break:break-word}
+.chatLine{padding:4px 2px;border-bottom:1px solid #263653;font-size:13px}
+.chatLine b{color:#ffcf4a}.chatControls{display:flex;gap:4px;justify-content:center;flex-wrap:wrap}.chatControls input{flex:1;min-width:130px;width:auto}
+body.bg-winter{background:linear-gradient(145deg,#071a35,#163b60,#07101f)}
+body.bg-purple{background:linear-gradient(145deg,#160b2c,#3a155d,#090b1c)}
+body.bg-classic{background:#080b18}
+body.bg-disco{background:linear-gradient(120deg,#180b30,#092d35,#38112a);background-size:300% 300%;animation:discoBg 4s ease infinite}
+@keyframes discoBg{0%{background-position:0 50%}50%{background-position:100% 50%}100%{background-position:0 50%}}
+#globalEventBanner{display:none;position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:40;background:#101b32ed;border:2px solid #65e6ff;border-radius:12px;padding:9px 14px;max-width:94%;font-weight:bold}
+#eventCollect{display:none;position:fixed;right:12px;bottom:18px;z-index:45;background:#d8f3ff;color:#12304a;border:2px solid white}
+body.disco-active{animation:discoFlash 1.4s infinite alternate}
+@keyframes discoFlash{from{box-shadow:inset 0 0 35px #ff39c9}to{box-shadow:inset 0 0 35px #32eaff}}
+.settingRow{margin:12px auto}.settingRow select{padding:10px;border-radius:8px;background:#202b45;color:white;border:1px solid #405579;min-width:190px}
+#adminTools{display:none;border:1px solid #ffcf4a;border-radius:12px;padding:12px;margin-top:12px}
+#adminEventStatus{min-height:22px;color:#ffcf4a}
+</style>
+</head>
+<body>
+<canvas id="snowOverlay" aria-hidden="true"></canvas>
+<div id="globalEventBanner"></div><button id="eventCollect" onclick="collectEventItem()">СОБРАТЬ ❄</button>
+<div id="login" class="page">
+<h1>⚔ ARENA BATTLE 3.0</h1>
+<div class="panel">
+<h2>👤 ТВОЙ АККАУНТ</h2>
+<input id="username" placeholder="Имя игрока"><br>
+<input id="password" type="password" placeholder="Пароль"><br>
+<button onclick="register()">📝 РЕГИСТРАЦИЯ</button>
+<button onclick="loginUser()">🔑 ВОЙТИ</button>
+<p class="small">Данные этой демонстрационной версии сохраняются в браузере.</p>
+<p id="loginMsg"></p>
+</div>
+</div>
+
+<div id="menu" class="page">
+<h1>⚔ ARENA BATTLE</h1>
+<div class="panel">
+<h2 id="welcome">ИГРОК</h2>
+<p>💰 Монеты: <b id="coins">0</b></p>
+<p>® Реликвии: <b id="relics">0</b></p>
+<p>🏆 Уровень: <b id="level">1</b> / 100</p>
+<p>🆔 Твой ID: <b id="myID">---</b></p>
+</div>
+<div class="panel">
+<h2>🎮 РЕЖИМ ИГРЫ</h2>
+<button onclick="startGame(false)">⚔ ОДИНОЧКА</button>
+<button onclick="startGame(true)">🤝 ДУО</button>
+<p class="small">В демонстрационном дуо союзник управляется компьютером.</p>
+</div>
+<div class="panel">
+<h2>🌐 ОНЛАЙН-БОЙ</h2>
+<button onclick="createOnlineRoom()">➕ СОЗДАТЬ КОМНАТУ</button><br>
+<input id="onlineCode" maxlength="6" placeholder="КОД КОМНАТЫ"><br>
+<button onclick="joinOnlineRoom()">🔗 ВОЙТИ В КОМНАТУ</button>
+<p id="onlineStatus" class="small">Создай комнату или введи код друга.</p>
+<p id="onlineRoomCode"></p>
+<p id="onlinePlayers" class="small"></p>
+<h3>ЧАТ ЛОББИ</h3>
+<div id="normalChat" class="chatBox"></div>
+<div class="chatControls"><input id="normalChatInput" maxlength="180" placeholder="Сообщение..."><button onclick="sendLobbyChat('normalChatInput')">ОТПРАВИТЬ</button></div>
+</div>
+<div class="panel">
+<h2>НОВОГОДНИЙ БОСС — ОНЛАЙН НА 5 ИГРОКОВ</h2>
+<button onclick="createChristmasRoom()">СОЗДАТЬ НОВОГОДНЮЮ КОМНАТУ</button><br>
+<input id="christmasCodeInput" maxlength="6" placeholder="КОД НОВОГОДНЕЙ КОМНАТЫ"><br>
+<button onclick="joinChristmasRoom()">ВОЙТИ В НОВОГОДНЮЮ КОМНАТУ</button>
+<p id="christmasMenuStatus" class="small">Соберите команду до пяти игроков.</p>
+</div>
+<div class="panel">
+<h2>📋 МЕНЮ</h2>
+<div class="menu">
+<button onclick="showPage('shop')">🛒 МАГАЗИН</button>
+<button onclick="showPage('friends')">👥 ДРУЗЬЯ</button>
+<button onclick="showPage('skins')">🎨 СКИНЫ</button>
+<button onclick="showPage('advent')">АДВЕНТ-КАЛЕНДАРЬ</button>
+<button onclick="showPage('settings')">НАСТРОЙКИ</button>
+<button onclick="logout()">🚪 ВЫЙТИ</button>
+</div>
+</div>
+</div>
+
+<div id="christmasLobby" class="page">
+<h1>НОВОГОДНЕЕ ЛОББИ</h1>
+<div class="panel">
+<h2>НОВОГОДНИЙ БОСС</h2>
+<p>Код комнаты:</p>
+<p id="christmasRoomCode" style="font-size:28px;color:#ffcf4a;font-weight:bold;letter-spacing:4px">------</p>
+<p id="christmasPlayerCount">Игроки: 1/5</p>
+<div id="christmasPlayerList" class="small"></div>
+<h3>ЧАТ КОМАНДЫ</h3>
+<div id="christmasChat" class="chatBox"></div>
+<div class="chatControls"><input id="christmasChatInput" maxlength="180" placeholder="Сообщение..."><button onclick="sendLobbyChat('christmasChatInput')">ОТПРАВИТЬ</button></div>
+<p id="christmasLobbyStatus" class="small">Ожидание игроков...</p>
+<button id="christmasStartButton" onclick="startChristmasBoss()">СТАРТ</button>
+<button onclick="leaveChristmasLobby()">ВЫЙТИ ИЗ ЛОББИ</button>
+</div>
+</div>
+
+<div id="shop" class="page">
+<h1>🛒 МАГАЗИН</h1><p>💰 Монеты: <b id="shopCoins"></b></p>
+<div class="panel"><h2>🔫 ОРУЖИЕ</h2><div id="shopItems"></div></div>
+<button onclick="showPage('menu')">⬅ НАЗАД</button>
+</div>
+<div id="skins" class="page">
+<h1>🎨 МАГАЗИН СКИНОВ</h1><p>® Реликвии: <b id="skinRelics"></b></p>
+<div class="panel"><h2>ЦВЕТ ПЕРСОНАЖА</h2><div id="skinItems"></div></div>
+<button onclick="showPage('menu')">⬅ НАЗАД</button>
+</div>
+<div id="advent" class="page">
+<h1>АДВЕНТ-КАЛЕНДАРЬ</h1>
+<p>Открывай подарок за каждый наступивший день декабря до 24 числа.</p>
+<div class="panel">
+<p id="adventStatus" class="small"></p>
+<div id="adventGrid" class="menu"></div>
+</div>
+<button onclick="showPage('menu')">НАЗАД</button>
+</div>
+<div id="settings" class="page">
+<h1>НАСТРОЙКИ</h1>
+<div class="panel"><h2>ОФОРМЛЕНИЕ ИГРЫ</h2>
+<div class="settingRow">Фон игры<br><select id="backgroundSelect" onchange="setGameBackground(this.value)"><option value="classic">Классический</option><option value="winter">Зимний</option><option value="purple">Фиолетовый</option><option value="disco">Диско</option></select></div>
+<div class="settingRow"><label><input id="snowToggle" type="checkbox" onchange="setSnowEnabled(this.checked)" style="width:auto"> Снегопад</label></div>
+</div>
+<div class="panel"><h2>АДМИН-ПАНЕЛЬ</h2>
+<p class="small">Введи секретный код. Доступ проверяется сервером.</p>
+<input id="adminCodeInput" type="password" autocomplete="off" placeholder="Секретный код"><br>
+<button onclick="activateAdminPanel()">АКТИВИРОВАТЬ</button>
+<p id="adminLoginStatus" class="small"></p>
+<div id="adminTools">
+<h3>УПРАВЛЕНИЕ ГЛОБАЛЬНЫМИ ИВЕНТАМИ</h3>
+<p class="small">Одновременно может идти только один ивент. Длительность — 50 секунд.</p>
+<button onclick="startGlobalEvent('disco')">ЗАПУСТИТЬ ДИСКО</button>
+<button onclick="startGlobalEvent('snow')">ЗАПУСТИТЬ БОЛЬШОЙ СНЕГОПАД</button>
+<p id="adminEventStatus"></p>
+<button onclick="deactivateAdminPanel()">ВЫЙТИ ИЗ АДМИН-ПАНЕЛИ</button>
+</div></div>
+<button onclick="showPage('menu')">НАЗАД</button>
+</div>
+
+<div id="friends" class="page">
+<h1>👥 ДРУЗЬЯ</h1>
+<div class="panel"><h2>➕ ДОБАВИТЬ ДРУГА</h2>
+<input id="friendID" placeholder="Введите ID друга"><br><button onclick="addFriend()">ДОБАВИТЬ</button><p id="friendMsg"></p></div>
+<div class="panel"><h2>📜 СПИСОК ДРУЗЕЙ</h2><div id="friendList"></div></div>
+<div class="panel"><h2>⚔ ПРИГЛАШЕНИЕ В БОЙ</h2>
+<input id="inviteID" placeholder="ID друга"><br><button onclick="inviteFriend()">📨 ПРИГЛАСИТЬ</button>
+<p id="inviteMsg"></p><p class="small">Для совместной игры используй код онлайн-комнаты.</p></div>
+<button onclick="showPage('menu')">⬅ НАЗАД</button>
+</div>
+
+<div id="game" class="page">
+<h2 id="bossName">СТРАЖ АРЕНЫ</h2>
+<div class="hud">
+<div>❤️ ТЫ<div class="bar"><div id="hp1" class="fill"></div></div><span id="hpText1"></span></div>
+<div id="allyHud">🤝 СОЮЗНИК<div class="bar"><div id="hp2" class="fill"></div></div><span id="hpText2"></span></div>
+<div>👾 БОСС<div class="bar"><div id="bossbar" class="fill"></div></div><span id="bossText"></span></div>
+</div>
+<canvas id="canvas" width="900" height="550"></canvas>
+<p id="gameInfo">WASD — движение | Мышь — прицел и стрельба</p>
+<div id="controls">
+<button data-key="KeyW">⬆</button><br>
+<button data-key="KeyA">⬅</button>
+<button data-key="KeyS">⬇</button>
+<button data-key="KeyD">➡</button>
+<button id="mobileFire">🔥 ОГОНЬ</button>
+</div>
+<button onclick="backToMenu()">🏠 МЕНЮ</button>
+</div>
+<div id="result">
+<h1 id="resultTitle">ПОБЕДА!</h1><p id="resultText"></p>
+<button onclick="restartGame()">🔄 ЕЩЁ РАЗ</button>
+<button onclick="backToMenu()">🏠 МЕНЮ</button>
+</div>
+
+<script src="https://fronerz-fight-game-2.onrender.com/socket.io/socket.io.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const canvas=$('canvas'),ctx=canvas.getContext('2d');
+
+// Зимний снегопад: отдельный декоративный слой, не затрагивает игровую физику и онлайн-события.
+(function initSnowfall(){
+ const snowCanvas=$('snowOverlay');
+ const snowCtx=snowCanvas.getContext('2d');
+ let flakes=[];
+ function resizeSnow(){
+  const dpr=Math.min(window.devicePixelRatio||1,2);
+  snowCanvas.width=Math.floor(window.innerWidth*dpr);
+  snowCanvas.height=Math.floor(window.innerHeight*dpr);
+  snowCtx.setTransform(dpr,0,0,dpr,0,0);
+  flakes=Array.from({length:window.__fronerzBigSnow?Math.max(150,Math.min(260,Math.floor(window.innerWidth/4))):Math.max(55,Math.min(120,Math.floor(window.innerWidth/9)))},()=>({
+   x:Math.random()*window.innerWidth,
+   y:Math.random()*window.innerHeight,
+   r:window.__fronerzBigSnow?2+Math.random()*4:1+Math.random()*2.5,
+   speed:window.__fronerzBigSnow?1+Math.random()*2.5:.6+Math.random()*1.7,
+   drift:(Math.random()-.5)*.7,
+   phase:Math.random()*Math.PI*2
+  }));
+ }
+ function drawSnow(){
+  const w=window.innerWidth,h=window.innerHeight;
+  snowCtx.clearRect(0,0,w,h);
+  snowCtx.fillStyle='rgba(255,255,255,.82)';
+  for(const f of flakes){
+   f.y+=f.speed;
+   f.x+=f.drift+Math.sin(f.phase+f.y*.012)*.25;
+   if(f.y>h+5){f.y=-5;f.x=Math.random()*w;}
+   if(f.x<-5)f.x=w+5;
+   if(f.x>w+5)f.x=-5;
+   snowCtx.globalAlpha=.45+Math.min(f.r/4,.4);
+   snowCtx.beginPath();
+   snowCtx.arc(f.x,f.y,f.r,0,Math.PI*2);
+   snowCtx.fill();
+  }
+  snowCtx.globalAlpha=1;
+  requestAnimationFrame(drawSnow);
+ }
+ window.addEventListener('resize',resizeSnow);
+ resizeSnow();
+ requestAnimationFrame(drawSnow);
+})();
+let account=null,level=1,coins=0,relics=0;
+let inventory=['pistol'],skin='#00eaff',unlockedSkins=['#00eaff'],friends=[],selectedWeapon='pistol';
+let player,ally,boss,bullets=[],enemyBullets=[],particles=[],keys={};
+let mouse={x:700,y:250,down:false},duo=false,running=false,animationId;
+let lastShot=0,lastTime=0,respawnTimer=0,allyRespawn=0,down1=false,down2=false,rewardGiven=false;
+let respawnEndsAt=0;
+let socket=null,onlineMode=false,onlineHost=false,onlineRoomCode='',remotePlayer=null;
+let christmasMode=false,remotePlayers={};
+let lastStateSent=0,lastBossSent=0,lastEnemyShot=0,onlineStarted=false,onlineStartRequested=false;
+const weaponData={
+pistol:{name:'Пистолет',price:0,damage:15,speed:9,cooldown:250,count:1,spread:.04,color:'#00eaff',radius:5},
+shotgun:{name:'Дробовик',price:100,damage:12,speed:8,cooldown:700,count:6,spread:.55,color:'#ffb347',radius:5},
+laser:{name:'Лазер',price:200,damage:45,speed:14,cooldown:500,count:1,spread:.02,color:'#e040ff',radius:7},
+rocket:{name:'Ракетомёт',price:350,damage:80,speed:5,cooldown:1000,count:1,spread:.03,color:'#ff4b2b',radius:12},
+plasma:{name:'Плазма',price:600,damage:110,speed:10,cooldown:850,count:1,spread:.02,color:'#9d63ff',radius:13},
+boomerang:{name:'Бумеранг',price:750,damage:70,speed:7,cooldown:650,count:2,spread:.18,color:'#54f0c1',radius:9},
+railgun:{name:'Рельсотрон',price:950,damage:155,speed:18,cooldown:1200,count:1,spread:0,color:'#fff36b',radius:8},
+flame:{name:'Огнемёт',price:1100,damage:18,speed:6,cooldown:100,count:3,spread:.7,color:'#ff7a28',radius:7},
+void:{name:'Пушка пустоты',price:1500,damage:190,speed:8,cooldown:1500,count:1,spread:.01,color:'#a66bff',radius:16}
+};
+const skinColors=['#00eaff','#ff365d','#a855f7','#00ed80','#ffb52e','#ffffff','#ff62d5','#ff8c42','#4b7bec','#2ed573','#ff4757','#a4b0be','#70a1ff'];
+const festiveSkins=[
+ {color:'#c62828',name:'Санта'},
+ {color:'#1b8f4b',name:'Ёлка'},
+ {color:'#d8f3ff',name:'Снежинка'},
+ {color:'#d4af37',name:'Золотой праздник'}
+];
+let adventClaims=[];
+let gameSettings={background:'classic',snow:true,sound:true};
+let adminAuthenticated=false,globalEvent=null,eventCollectReady=false,eventCollectTimer=null,coinRainTimer=null,eventTicker=null;
+function loadGameSettings(){try{gameSettings=Object.assign(gameSettings,JSON.parse(localStorage.getItem('arena_settings')||'{}'));}catch(e){}applyGameSettings();}
+function saveGameSettings(){localStorage.setItem('arena_settings',JSON.stringify(gameSettings));}
+function applyGameSettings(){document.body.classList.remove('bg-classic','bg-winter','bg-purple','bg-disco');document.body.classList.add('bg-'+gameSettings.background);$('snowOverlay').style.display=gameSettings.snow?'block':'none';if($('backgroundSelect'))$('backgroundSelect').value=gameSettings.background;if($('snowToggle'))$('snowToggle').checked=!!gameSettings.snow;}
+function setGameBackground(value){if(!['classic','winter','purple','disco'].includes(value))return;gameSettings.background=value;saveGameSettings();applyGameSettings();}
+function setSnowEnabled(value){gameSettings.snow=!!value;saveGameSettings();applyGameSettings();}
+function showGlobalEvent(ev){globalEvent=ev||null;window.__fronerzBigSnow=!!ev&&ev.type==='snow';window.dispatchEvent(new Event('resize'));if(eventTicker)clearInterval(eventTicker);const banner=$('globalEventBanner'),collect=$('eventCollect');document.body.classList.toggle('disco-active',!!ev&&ev.type==='disco');if(!ev){banner.style.display='none';collect.style.display='none';if(eventTicker)clearInterval(eventTicker);if(coinRainTimer)clearInterval(coinRainTimer);if(eventCollectTimer)clearInterval(eventCollectTimer);return;}banner.style.display='block';eventTicker=setInterval(()=>{if(!globalEvent||Date.now()>=globalEvent.endsAt){showGlobalEvent(null);return;}banner.textContent=(globalEvent.type==='disco'?'ГЛОБАЛЬНЫЙ ИВЕНТ: ДИСКО — дождь из монет!':'ГЛОБАЛЬНЫЙ ИВЕНТ: БОЛЬШОЙ СНЕГОПАД — собирай большие снежинки!')+' Осталось: '+Math.max(0,Math.ceil((globalEvent.endsAt-Date.now())/1000))+' сек.';},1000);banner.textContent=(ev.type==='disco'?'ГЛОБАЛЬНЫЙ ИВЕНТ: ДИСКО — дождь из монет!':'ГЛОБАЛЬНЫЙ ИВЕНТ: БОЛЬШОЙ СНЕГОПАД — собирай большие снежинки!')+' Осталось: '+Math.max(0,Math.ceil((ev.endsAt-Date.now())/1000))+' сек.';if(ev.type==='snow'){collect.style.display='block';eventCollectReady=true;if(eventCollectTimer)clearInterval(eventCollectTimer);eventCollectTimer=setInterval(()=>{eventCollectReady=true;collect.textContent='СОБРАТЬ СНЕЖИНКУ';},1800);}else{collect.style.display='none';if(coinRainTimer)clearInterval(coinRainTimer);coinRainTimer=setInterval(()=>{if(account){coins+=5;save();updateStats();const coin=document.createElement('div');coin.textContent='+'+'5';coin.style.cssText='position:fixed;top:-20px;left:'+Math.floor(Math.random()*90+5)+'%;z-index:42;color:#ffcf4a;font-size:22px;font-weight:bold;pointer-events:none;transition:transform 2.8s linear,opacity 2.8s linear';document.body.appendChild(coin);requestAnimationFrame(()=>{coin.style.transform='translateY('+ (window.innerHeight+50)+'px) rotate(360deg)';coin.style.opacity='0';});setTimeout(()=>coin.remove(),3000);}},5000);} }
+function collectEventItem(){if(!globalEvent||globalEvent.type!=='snow'||!eventCollectReady||!socket||!socket.connected)return;eventCollectReady=false;$('eventCollect').textContent='СОБРАНО!';socket.emit('collectEventItem');}
+function activateAdminPanel(){if(!socket||!socket.connected){$('adminLoginStatus').innerText='Подключение к серверу...';connectSocket().then(()=>activateAdminPanel()).catch(e=>$('adminLoginStatus').innerText=e.message);return;}const code=$('adminCodeInput').value;socket.emit('adminAuth',{code},res=>{if(res&&res.ok){adminAuthenticated=true;$('adminTools').style.display='block';$('adminLoginStatus').innerText='Доступ подтверждён.';$('adminCodeInput').value='';}else{$('adminLoginStatus').innerText='Неверный код или сервер не настроен.';}});}
+function deactivateAdminPanel(){adminAuthenticated=false;if(socket&&socket.connected)socket.emit('adminLogout');$('adminTools').style.display='none';$('adminLoginStatus').innerText='Панель закрыта.';}
+function startGlobalEvent(type){if(!adminAuthenticated||!socket||!socket.connected)return;socket.emit('startGlobalEvent',{type},res=>{$('adminEventStatus').innerText=res&&res.ok?'Ивент запущен для всех игроков.':(res?.error||'Не удалось запустить ивент.');});}
+
+
+loadGameSettings();
+function save(){if(!account)return;Object.assign(account,{level,coins,relics,inventory,skin,unlockedSkins,friends,adventClaims,selectedWeapon});localStorage.setItem('arena_'+account.name,JSON.stringify(account));}
+function register(){
+let name=$('username').value.trim(),pass=$('password').value;
+if(name.length<3||pass.length<4){$('loginMsg').innerText='Имя от 3 символов, пароль от 4.';return;}
+if(localStorage.getItem('arena_'+name)){$('loginMsg').innerText='Такой аккаунт уже существует!';return;}
+account={name,password:pass,id:'AB'+Math.random().toString(36).substring(2,8).toUpperCase(),level:1,coins:0,relics:0,inventory:['pistol'],skin:'#00eaff',unlockedSkins:['#00eaff'],friends:[],adventClaims:[]};adventClaims=[];save();loadMenu();
+}
+function loginUser(){
+let name=$('username').value.trim(),pass=$('password').value,data=localStorage.getItem('arena_'+name);
+if(!data){$('loginMsg').innerText='Аккаунт не найден!';return;}
+let a=JSON.parse(data);if(a.password!==pass){$('loginMsg').innerText='Неверный пароль!';return;}
+account=a;level=a.level||1;coins=a.coins||0;relics=a.relics||0;inventory=a.inventory||['pistol'];skin=a.skin||'#00eaff';unlockedSkins=a.unlockedSkins||['#00eaff'];friends=a.friends||[];adventClaims=a.adventClaims||[];selectedWeapon=a.selectedWeapon||'pistol';loadMenu();
+}
+function loadMenu(){$('login').style.display='none';showPage('men
