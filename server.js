@@ -33,6 +33,147 @@ app.use(express.static(__dirname));
 app.get('/health', (_req, res) => res.json({ ok: true, rooms: rooms.size, globalEvent: globalEvent?.type || null }));
 app.get('/', (_req, res) => res.sendFile(require('path').join(__dirname, 'index.html')));
 
+// =====================================
+// FRONERZ FRIENDS — CLOUD AUTH
+// =====================================
+
+const authClient = createClient(
+  process.env.SUPABASE_URL,
+  process.env.SUPABASE_PUBLISHABLE_KEY
+);
+
+function normalizeUsername(value) {
+  return String(value || '')
+    .trim()
+    .toLowerCase();
+}
+
+function validUsername(value) {
+  return /^[a-zA-Z0-9_]{3,20}$/.test(value);
+}
+
+function accountEmail(username) {
+  return username + '@accounts.fronerz.invalid';
+}
+
+app.use(express.json({ limit: '20kb' }));
+
+app.post('/api/register', async (req, res) => {
+  try {
+    const username = normalizeUsername(req.body.username);
+    const password = String(req.body.password || '');
+
+    if (!validUsername(username)) {
+      return res.status(400).json({
+        ok: false,
+        error: 'Ник: 3–20 символов, только буквы, цифры и _.'
+      });
+    }
+
+    if (password.length < 8 || password.length > 72) {
+      return res.status(400).json({
+        ok: false,
+        error: 'Пароль должен содержать от 8 до 72 символов.'
+      });
+    }
+
+    const { data: existing } = await supabase
+      .from('profiles')
+      .select('user_id')
+      .eq('username', username)
+      .maybeSingle();
+
+    if (existing) {
+      return res.status(409).json({
+        ok: false,
+        error: 'Этот ник уже занят.'
+      });
+    }
+
+    const { data, error } = await supabase.auth.admin.createUser({
+      email: accountEmail(username),
+      password,
+      email_confirm: true,
+      user_metadata: { username }
+    });
+
+    if (error) throw error;
+
+    const { error: profileError } = await supabase
+      .from('profiles')
+      .insert({
+        user_id: data.user.id,
+        username,
+        display_name: username
+      });
+
+    if (profileError) {
+      await supabase.auth.admin.deleteUser(data.user.id);
+      throw profileError;
+    }
+
+    return res.json({
+      ok: true,
+      message: 'Аккаунт создан!'
+    });
+
+  } catch (error) {
+    console.error('FRONERZ register:', error.message);
+
+    return res.status(500).json({
+      ok: false,
+      error: 'Не удалось создать аккаунт.'
+    });
+  }
+});
+
+app.post('/api/login', async (req, res) => {
+  try {
+    const username = normalizeUsername(req.body.username);
+    const password = String(req.body.password || '');
+
+    if (!validUsername(username) || !password) {
+      return res.status(400).json({
+        ok: false,
+        error: 'Проверь ник и пароль.'
+      });
+    }
+
+    const { data, error } = await authClient.auth.signInWithPassword({
+      email: accountEmail(username),
+      password
+    });
+
+    if (error) {
+      return res.status(401).json({
+        ok: false,
+        error: 'Неверный ник или пароль.'
+      });
+    }
+
+    const { data: profile, error: profileError } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('user_id', data.user.id)
+      .single();
+
+    if (profileError) throw profileError;
+
+    return res.json({
+      ok: true,
+      token: data.session.access_token,
+      profile
+    });
+
+  } catch (error) {
+    console.error('FRONERZ login:', error.message);
+
+    return res.status(500).json({
+      ok: false,
+      error: 'Ошибка входа.'
+    });
+  }
+});
 function makeCode() {
   return Math.random().toString(36).slice(2, 8).toUpperCase().padEnd(6, '0');
 }
