@@ -1,122 +1,89 @@
-const express = require("express");
-const http = require("http");
-const { Server } = require("socket.io");
-const path = require("path");
+const express = require('express');
+const http = require('http');
+const { Server } = require('socket.io');
+const crypto = require('crypto');
 
 const app = express();
 const server = http.createServer(app);
-app.use(express.static(__dirname));
-
 const io = new Server(server, {
-  cors: { origin: "*", methods: ["GET", "POST"] },
-  transports: ["polling", "websocket"],
+  cors: { origin: '*', methods: ['GET', 'POST'] },
   pingInterval: 25000,
-  pingTimeout: 20000
+  pingTimeout: 60000
 });
 
-app.get("/health", (_req, res) => {
-  res.status(200).json({ ok: true, service: "FRONERZ FIGHT GAME" });
-});
-
-app.get("/", (_req, res) => {
-  res.sendFile(path.join(__dirname, "index.html"));
-});
-
-const rooms = new Map();
+const PORT = process.env.PORT || 3000;
 const RESPAWN_MS = 10000;
+const EVENT_DURATION_MS = 50000;
+const rooms = new Map();
+let globalEvent = null;
+let globalEventTimer = null;
+
+app.use(express.static(__dirname));
+app.get('/health', (_req, res) => res.json({ ok: true, rooms: rooms.size, globalEvent: globalEvent?.type || null }));
+app.get('/', (_req, res) => res.sendFile(require('path').join(__dirname, 'index.html')));
 
 function makeCode() {
-  let code;
-  do {
-    code = Math.random().toString(36).slice(2, 8).toUpperCase();
-  } while (rooms.has(code));
-  return code;
+  return Math.random().toString(36).slice(2, 8).toUpperCase().padEnd(6, '0');
 }
 
 function cleanName(value) {
-  const name = String(value || "Игрок").trim().slice(0, 20);
-  return name || "Игрок";
+  return String(value || 'Игрок').replace(/[<>"'&]/g, '').trim().slice(0, 20) || 'Игрок';
 }
 
 function cleanMessage(value) {
-  return String(value || "")
-    .replace(/[\u0000-\u001f\u007f]/g, " ")
-    .trim()
-    .slice(0, 180);
+  return String(value || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 180);
 }
 
 function roomPlayers(room) {
-  return Array.from(room.players.values()).map(p => ({
-    id: p.id,
-    name: p.name
-  }));
-}
-
-function combatPlayers(room) {
-  return Array.from(room.players.values()).map(p => ({
+  return [...room.players.values()].map(p => ({
     id: p.id,
     name: p.name,
     x: p.x,
     y: p.y,
     hp: p.hp,
     down: p.down,
-    color: p.color,
-    respawnAt: p.respawnAt || 0
+    color: p.color
   }));
 }
 
-function emitCombatState(code) {
-  const room = rooms.get(code);
-  if (!room) return;
-
-  io.to(code).emit("teamCombatState", {
-    players: combatPlayers(room)
-  });
-
-  for (const p of room.players.values()) {
-    io.to(code).except(p.id).emit("remotePlayerState", {
-      id: p.id,
-      x: p.x,
-      y: p.y,
-      hp: p.hp,
-      down: p.down,
-      color: p.color
-    });
-  }
-}
-
-function emitRoomUpdate(code) {
-  const room = rooms.get(code);
-  if (!room) return;
-
-  const payload = {
-    players: roomPlayers(room),
+function emitRoomUpdate(room) {
+  const data = {
+    code: room.code,
     hostId: room.hostId,
-    mode: room.mode,
-    maxPlayers: room.maxPlayers,
-    started: room.started
+    started: room.started,
+    players: roomPlayers(room)
   };
 
-  io.to(code).emit(
-    room.mode === "christmas" ? "christmasRoomUpdate" : "roomUpdate",
-    payload
+  io.to(room.code).emit(
+    room.mode === 'christmas' ? 'christmasRoomUpdate' : 'roomUpdate',
+    data
   );
 }
 
-function checkTeamDefeated(code) {
-  const room = rooms.get(code);
+function emitCombatState(room) {
+  const players = roomPlayers(room);
+  io.to(room.code).emit('teamCombatState', { players });
 
-  if (!room || !room.started || room.defeated || room.players.size === 0) {
-    return;
+  for (const p of room.players.values()) {
+    const others = players.filter(x => x.id !== p.id);
+    io.to(p.id).emit('teamCombatState', { players: others });
   }
+}
 
-  const everyoneDown = Array.from(room.players.values())
-    .every(p => p.down);
+function checkTeamDefeated(room) {
+  if (!room || !room.started || room.defeated || room.players.size === 0) return;
 
-  if (everyoneDown) {
+  const allDown = [...room.players.values()].every(p => p.down);
+
+  if (allDown) {
     room.defeated = true;
-    io.to(code).emit("teamDefeated");
+    io.to(room.code).emit('teamDefeated');
   }
+}
+
+function clearPlayerRespawn(player) {
+  if (player.respawnTimer) clearTimeout(player.respawnTimer);
+  player.respawnTimer = null;
 }
 
 function leaveRoom(socket) {
@@ -124,11 +91,14 @@ function leaveRoom(socket) {
   if (!code) return;
 
   const room = rooms.get(code);
-
-  socket.leave(code);
   socket.data.roomCode = null;
+  socket.data.isAdmin = false;
+  socket.leave(code);
 
   if (!room) return;
+
+  const player = room.players.get(socket.id);
+  if (player) clearPlayerRespawn(player);
 
   room.players.delete(socket.id);
 
@@ -141,180 +111,138 @@ function leaveRoom(socket) {
     room.hostId = room.players.keys().next().value;
   }
 
-  emitRoomUpdate(code);
-
-  if (room.started) {
-    emitCombatState(code);
-    checkTeamDefeated(code);
-  }
+  emitRoomUpdate(room);
+  emitCombatState(room);
 }
 
-function createRoomForSocket(socket, data, mode, callback) {
+function createRoomForSocket(socket, name, mode) {
   leaveRoom(socket);
 
-  const isChristmas = mode === "christmas";
-  const code = makeCode();
+  let code = makeCode();
+  while (rooms.has(code)) code = makeCode();
 
   const room = {
+    code,
     mode,
-    players: new Map(),
     hostId: socket.id,
-    maxPlayers: isChristmas ? 5 : 2,
+    players: new Map(),
     started: false,
     defeated: false,
-    bossHp: isChristmas ? 500 : 150,
-    bossMaxHp: isChristmas ? 500 : 150
+    bossHp: mode === 'christmas' ? 500 : 150,
+    bossMaxHp: mode === 'christmas' ? 500 : 150
   };
 
   room.players.set(socket.id, {
     id: socket.id,
-    name: cleanName(data && data.name),
+    name: cleanName(name),
     x: 150,
     y: 270,
     hp: 100,
     down: false,
-    color: "#00eaff",
-    respawnAt: 0
+    color: '#00eaff',
+    respawnTimer: null,
+    snowflakes: 0
   });
 
   rooms.set(code, room);
-
   socket.join(code);
   socket.data.roomCode = code;
 
-  if (typeof callback === "function") {
-    callback({
-      ok: true,
-      code,
-      maxPlayers: room.maxPlayers
-    });
-  }
+  emitRoomUpdate(room);
 
-  emitRoomUpdate(code);
+  return { ok: true, code };
 }
 
-function joinRoomForSocket(socket, data, mode, callback) {
+function joinRoomForSocket(socket, code, name, mode) {
+  const room = rooms.get(String(code || '').toUpperCase());
+
+  if (!room) return { ok: false, error: 'Комната не найдена' };
+  if (room.mode !== mode) return { ok: false, error: 'Неверный тип комнаты' };
+  if (room.started) return { ok: false, error: 'Бой уже начался' };
+
+  const limit = mode === 'christmas' ? 5 : 2;
+
+  if (room.players.size >= limit) {
+    return { ok: false, error: 'Комната заполнена' };
+  }
+
   leaveRoom(socket);
-
-  const code = String(data && data.code ? data.code : "")
-    .trim()
-    .toUpperCase();
-
-  const room = rooms.get(code);
-
-  if (!room || room.mode !== mode) {
-    if (typeof callback === "function") {
-      callback({ ok: false, error: "Комната не найдена" });
-    }
-    return;
-  }
-
-  if (room.started) {
-    if (typeof callback === "function") {
-      callback({
-        ok: false,
-        error: "Бой в этой комнате уже начался"
-      });
-    }
-    return;
-  }
-
-  if (room.players.size >= room.maxPlayers) {
-    if (typeof callback === "function") {
-      callback({
-        ok: false,
-        error: "Комната уже заполнена"
-      });
-    }
-    return;
-  }
 
   room.players.set(socket.id, {
     id: socket.id,
-    name: cleanName(data && data.name),
-    x: 150,
-    y: 270,
+    name: cleanName(name),
+    x: 110 + room.players.size * 35,
+    y: 270 + room.players.size * 25,
     hp: 100,
     down: false,
-    color: "#ffb52e",
-    respawnAt: 0
+    color: ['#ffb52e', '#a855f7', '#00ed80', '#ff62d5'][room.players.size - 1] || '#ffb52e',
+    respawnTimer: null,
+    snowflakes: 0
   });
 
-  socket.join(code);
-  socket.data.roomCode = code;
+  socket.join(room.code);
+  socket.data.roomCode = room.code;
 
-  if (typeof callback === "function") {
-    callback({
-      ok: true,
-      code,
-      maxPlayers: room.maxPlayers
-    });
-  }
-
-  emitRoomUpdate(code);
-
-  // Обычный онлайн-режим автоматически стартует на двух игроках.
-  if (room.mode === "normal" && room.players.size === 2 && !room.started) {
+  if (mode === 'normal' && room.players.size === 2) {
     room.started = true;
-
-    io.to(code).emit("onlineGameStarted", {
-      bossHp: room.bossHp,
-      maxHp: room.bossMaxHp
-    });
-
-    emitCombatState(code);
+    io.to(room.code).emit('onlineGameStarted', { bossHp: room.bossHp });
   }
+
+  emitRoomUpdate(room);
+
+  return { ok: true, code: room.code };
 }
 
-io.on("connection", socket => {
+io.on('connection', socket => {
   socket.data.roomCode = null;
+  socket.data.isAdmin = false;
+  socket.data.adminAttempts = 0;
+  socket.data.eventSnowflakes = 0;
 
-  socket.on("createRoom", (data, callback) => {
-    createRoomForSocket(socket, data, "normal", callback);
+  if (globalEvent && globalEvent.endsAt > Date.now()) {
+    socket.emit('globalEventState', globalEvent);
+  }
+
+  socket.on('createRoom', (data, cb) => {
+    const result = createRoomForSocket(socket, data?.name, 'normal');
+    if (typeof cb === 'function') cb(result);
   });
 
-  socket.on("joinRoom", (data, callback) => {
-    joinRoomForSocket(socket, data, "normal", callback);
+  socket.on('joinRoom', (data, cb) => {
+    const result = joinRoomForSocket(socket, data?.code, data?.name, 'normal');
+    if (typeof cb === 'function') cb(result);
   });
 
-  socket.on("createChristmasRoom", (data, callback) => {
-    createRoomForSocket(socket, data, "christmas", callback);
+  socket.on('createChristmasRoom', (data, cb) => {
+    const result = createRoomForSocket(socket, data?.name, 'christmas');
+    if (typeof cb === 'function') cb(result);
   });
 
-  socket.on("joinChristmasRoom", (data, callback) => {
-    joinRoomForSocket(socket, data, "christmas", callback);
+  socket.on('joinChristmasRoom', (data, cb) => {
+    const result = joinRoomForSocket(socket, data?.code, data?.name, 'christmas');
+    if (typeof cb === 'function') cb(result);
   });
 
-  socket.on("startChristmasBoss", callback => {
-    const code = socket.data.roomCode;
-    const room = code && rooms.get(code);
+  socket.on('startChristmasBoss', cb => {
+    const room = rooms.get(socket.data.roomCode);
 
-    if (!room || room.mode !== "christmas") {
-      if (typeof callback === "function") {
-        callback({
-          ok: false,
-          error: "Вы не находитесь в новогоднем лобби"
-        });
+    if (!room || room.mode !== 'christmas') {
+      if (typeof cb === 'function') {
+        cb({ ok: false, error: 'Новогодняя комната не найдена' });
       }
       return;
     }
 
     if (room.hostId !== socket.id) {
-      if (typeof callback === "function") {
-        callback({
-          ok: false,
-          error: "Начать бой может только создатель комнаты"
-        });
+      if (typeof cb === 'function') {
+        cb({ ok: false, error: 'Запустить бой может только создатель' });
       }
       return;
     }
 
     if (room.started) {
-      if (typeof callback === "function") {
-        callback({
-          ok: false,
-          error: "Бой уже начался"
-        });
+      if (typeof cb === 'function') {
+        cb({ ok: false, error: 'Бой уже запущен' });
       }
       return;
     }
@@ -322,68 +250,49 @@ io.on("connection", socket => {
     room.started = true;
     room.defeated = false;
 
-    io.to(code).emit("christmasBossStarted", {
-      bossHp: room.bossHp,
-      maxHp: room.bossMaxHp,
-      players: roomPlayers(room)
+    io.to(room.code).emit('christmasBossStarted', {
+      bossHp: room.bossHp
     });
 
-    emitRoomUpdate(code);
-    emitCombatState(code);
+    emitRoomUpdate(room);
 
-    if (typeof callback === "function") {
-      callback({ ok: true });
-    }
+    if (typeof cb === 'function') cb({ ok: true });
   });
 
-  // Чат доступен только участникам комнаты до начала боя.
-  socket.on("lobbyChat", data => {
-    const code = socket.data.roomCode;
-    const room = code && rooms.get(code);
+  socket.on('lobbyChat', data => {
+    const room = rooms.get(socket.data.roomCode);
 
-    if (!room || room.started || !room.players.has(socket.id)) {
-      return;
-    }
-
-    const message = cleanMessage(data && data.message);
-    if (!message) return;
+    if (!room || room.started) return;
 
     const player = room.players.get(socket.id);
+    const message = cleanMessage(data?.message);
 
-    io.to(code).emit("lobbyChatMessage", {
+    if (!player || !message) return;
+
+    io.to(room.code).emit('lobbyChatMessage', {
       name: player.name,
       message
     });
   });
 
-  socket.on("playerState", state => {
-    const code = socket.data.roomCode;
-    const room = code && rooms.get(code);
+  socket.on('playerState', data => {
+    const room = rooms.get(socket.data.roomCode);
 
-    if (!room || !room.started || room.defeated || !state) {
-      return;
-    }
+    if (!room || !room.started) return;
 
     const player = room.players.get(socket.id);
-    if (!player) return;
 
-    player.x = Number.isFinite(Number(state.x))
-      ? Math.max(0, Math.min(900, Number(state.x)))
-      : player.x;
+    if (!player || player.down) return;
 
-    player.y = Number.isFinite(Number(state.y))
-      ? Math.max(0, Math.min(550, Number(state.y)))
-      : player.y;
+    player.x = Math.max(0, Math.min(900, Number(data?.x) || player.x));
+    player.y = Math.max(0, Math.min(550, Number(data?.y) || player.y));
+    player.hp = Math.max(0, Math.min(100, Number(data?.hp) || player.hp));
 
-    player.hp = player.down
-      ? 0
-      : Math.max(0, Math.min(100, Number(state.hp) || 0));
+    if (typeof data?.color === 'string' && /^#[0-9a-f]{6}$/i.test(data.color)) {
+      player.color = data.color;
+    }
 
-    player.color = typeof state.color === "string"
-      ? state.color.slice(0, 32)
-      : player.color;
-
-    socket.to(code).emit("remotePlayerState", {
+    socket.to(room.code).emit('remotePlayerState', {
       id: socket.id,
       x: player.x,
       y: player.y,
@@ -393,103 +302,177 @@ io.on("connection", socket => {
     });
   });
 
-  // Серверный таймер возрождения: 10 секунд.
-  socket.on("playerDown", () => {
-    const code = socket.data.roomCode;
-    const room = code && rooms.get(code);
+  socket.on('playerDown', () => {
+    const room = rooms.get(socket.data.roomCode);
 
     if (!room || !room.started || room.defeated) return;
 
     const player = room.players.get(socket.id);
+
     if (!player || player.down) return;
 
     player.down = true;
     player.hp = 0;
     player.respawnAt = Date.now() + RESPAWN_MS;
 
-    emitCombatState(code);
-    checkTeamDefeated(code);
+    emitCombatState(room);
+    checkTeamDefeated(room);
 
     if (room.defeated) return;
 
-    setTimeout(() => {
-      const currentRoom = rooms.get(code);
+    clearPlayerRespawn(player);
 
-      if (!currentRoom || !currentRoom.started || currentRoom.defeated) {
+    player.respawnTimer = setTimeout(() => {
+      const currentRoom = rooms.get(room.code);
+      const currentPlayer = currentRoom?.players.get(socket.id);
+
+      if (!currentRoom || currentRoom.defeated || !currentPlayer || !currentPlayer.down) {
         return;
       }
 
-      const currentPlayer = currentRoom.players.get(socket.id);
-
-      if (!currentPlayer || !currentPlayer.down) return;
-
       currentPlayer.down = false;
       currentPlayer.hp = 100;
-      currentPlayer.respawnAt = 0;
       currentPlayer.x = 100;
       currentPlayer.y = 270;
+      currentPlayer.respawnAt = null;
+      currentPlayer.respawnTimer = null;
 
-      io.to(socket.id).emit("playerRespawn", {
-        hp: 100,
-        x: 100,
-        y: 270
-      });
-
-      emitCombatState(code);
+      io.to(socket.id).emit('playerRespawn', { hp: 100 });
+      emitCombatState(currentRoom);
     }, RESPAWN_MS);
   });
 
-  socket.on("bossState", state => {
-    const code = socket.data.roomCode;
-    const room = code && rooms.get(code);
+  socket.on('bossState', data => {
+    const room = rooms.get(socket.data.roomCode);
 
-    if (!room || !room.started || room.defeated || !state) {
-      return;
-    }
+    if (!room || !room.started || room.hostId !== socket.id) return;
 
-    socket.to(code).emit("bossState", {
-      x: Number(state.x) || 0,
-      y: Number(state.y) || 0
-    });
+    const x = Math.max(0, Math.min(900, Number(data?.x) || 0));
+    const y = Math.max(0, Math.min(550, Number(data?.y) || 0));
+
+    socket.to(room.code).emit('bossState', { x, y });
   });
 
-  socket.on("bossDamage", data => {
-    const code = socket.data.roomCode;
-    const room = code && rooms.get(code);
+  socket.on('bossDamage', data => {
+    const room = rooms.get(socket.data.roomCode);
 
     if (!room || !room.started || room.defeated) return;
 
-    const damage = Number(data && data.damage);
+    const damage = Math.max(0, Math.min(250, Number(data?.damage) || 0));
 
-    if (!Number.isFinite(damage) || damage <= 0) return;
+    if (!damage) return;
 
-    room.bossHp = Math.max(
-      0,
-      room.bossHp - Math.min(damage, 200)
-    );
+    room.bossHp = Math.max(0, room.bossHp - damage);
 
     const payload = {
       hp: room.bossHp,
       maxHp: room.bossMaxHp
     };
 
-    io.to(code).emit(
-      room.mode === "christmas" ? "christmasBossHp" : "bossHp",
+    io.to(room.code).emit(
+      room.mode === 'christmas' ? 'christmasBossHp' : 'bossHp',
       payload
     );
   });
 
-  socket.on("leaveRoom", () => {
-    leaveRoom(socket);
+  // Admin authorization is server-side. Set ADMIN_SECRET in Render environment variables.
+  socket.on('adminAuth', (data, cb) => {
+    const expected = process.env.ADMIN_SECRET || '';
+    const supplied = String(data?.code || '').slice(0, 128);
+
+    let ok = false;
+
+    if (expected && supplied && socket.data.adminAttempts < 5) {
+      const a = Buffer.from(expected);
+      const b = Buffer.from(supplied);
+
+      ok = a.length === b.length && crypto.timingSafeEqual(a, b);
+    }
+
+    if (!ok) socket.data.adminAttempts++;
+
+    socket.data.isAdmin = ok;
+
+    const result = { ok };
+
+    if (typeof cb === 'function') cb(result);
+
+    socket.emit('adminAuthResult', result);
   });
 
-  socket.on("disconnect", () => {
-    leaveRoom(socket);
+  socket.on('adminLogout', () => {
+    socket.data.isAdmin = false;
   });
+
+  socket.on('startGlobalEvent', (data, cb) => {
+    if (!socket.data.isAdmin) {
+      if (typeof cb === 'function') {
+        cb({ ok: false, error: 'Нет доступа администратора' });
+      }
+      return;
+    }
+
+    const type = String(data?.type || '');
+
+    if (!['disco', 'snow'].includes(type)) {
+      if (typeof cb === 'function') {
+        cb({ ok: false, error: 'Неизвестный ивент' });
+      }
+      return;
+    }
+
+    if (globalEvent && globalEvent.endsAt > Date.now()) {
+      if (typeof cb === 'function') {
+        cb({ ok: false, error: 'Сейчас уже идёт другой ивент' });
+      }
+      return;
+    }
+
+    if (globalEventTimer) clearTimeout(globalEventTimer);
+
+    globalEvent = {
+      type,
+      startedAt: Date.now(),
+      endsAt: Date.now() + EVENT_DURATION_MS
+    };
+
+    io.emit('globalEventUpdate', globalEvent);
+
+    globalEventTimer = setTimeout(() => {
+      globalEvent = null;
+      globalEventTimer = null;
+      io.emit('globalEventEnded');
+    }, EVENT_DURATION_MS);
+
+    if (typeof cb === 'function') {
+      cb({ ok: true, event: globalEvent });
+    }
+  });
+
+  socket.on('collectEventItem', () => {
+    if (!globalEvent || globalEvent.type !== 'snow' || globalEvent.endsAt <= Date.now()) {
+      return;
+    }
+
+    socket.data.eventSnowflakes = (socket.data.eventSnowflakes || 0) + 1;
+
+    const count = socket.data.eventSnowflakes % 2;
+
+    socket.emit('snowflakeProgress', {
+      count,
+      total: socket.data.eventSnowflakes
+    });
+
+    if (socket.data.eventSnowflakes % 2 === 0) {
+      socket.emit('snowflakeReward', { relics: 1 });
+    }
+  });
+
+  socket.on('leaveRoom', () => leaveRoom(socket));
+
+  socket.on('disconnect', () => leaveRoom(socket));
 });
 
-const PORT = process.env.PORT || 3000;
-
-server.listen(PORT, "0.0.0.0", () => {
+server.listen(PORT, () => {
   console.log(`FRONERZ FIGHT GAME server running on port ${PORT}`);
 });
