@@ -102,6 +102,7 @@ body.disco-active{animation:discoFlash 1.4s infinite alternate}
 <div class="menu">
 <button onclick="showPage('shop')">🛒 МАГАЗИН</button>
 <button onclick="showPage('friends')">👥 ДРУЗЬЯ</button>
+<button onclick="showPage('messages')">ЛИЧКИ</button>
 <button onclick="showPage('skins')">🎨 СКИНЫ</button>
 <button onclick="showPage('advent')">АДВЕНТ-КАЛЕНДАРЬ</button>
 <button onclick="showPage('settings')">НАСТРОЙКИ</button>
@@ -177,6 +178,27 @@ body.disco-active{animation:discoFlash 1.4s infinite alternate}
 <input id="inviteID" placeholder="ID друга"><br><button onclick="inviteFriend()">📨 ПРИГЛАСИТЬ</button>
 <p id="inviteMsg"></p><p class="small">Для совместной игры используй код онлайн-комнаты.</p></div>
 <button onclick="showPage('menu')">⬅ НАЗАД</button>
+</div>
+
+<div id="messages" class="page">
+<h1>ЛИЧКИ</h1>
+<div class="panel">
+  <h2>НАЙТИ ИГРОКА</h2>
+  <input id="dmSearchID" maxlength="40" placeholder="Игровой ID игрока">
+  <br>
+  <button onclick="searchDMPlayer()">НАЙТИ</button>
+  <p id="dmSearchStatus" class="small"></p>
+</div>
+<div class="panel" id="dmChatPanel" style="display:none">
+  <h2 id="dmChatTitle">ПЕРЕПИСКА</h2>
+  <div id="dmMessages" class="chatBox" style="min-height:220px;max-height:360px;overflow-y:auto;text-align:left"></div>
+  <input id="dmMessageInput" maxlength="180" placeholder="Напиши сообщение..." onkeydown="if(event.key==='Enter')sendDMMessage()">
+  <br>
+  <button onclick="sendDMMessage()">ОТПРАВИТЬ</button>
+  <button onclick="loadDMMessages()">ОБНОВИТЬ</button>
+  <p id="dmStatus" class="small"></p>
+</div>
+<button onclick="showPage('menu')">НАЗАД</button>
 </div>
 
 <div id="game" class="page">
@@ -308,7 +330,7 @@ function save(){
       method:'POST',
       headers:{
         'Content-Type':'application/json',
-        'Authorization':'Bearer '+token
+                'Authorization':'Bearer '+token
       },
       body:JSON.stringify({
         level,coins,relics,inventory,skin,
@@ -430,7 +452,7 @@ function save(){
 function loadMenu(){$('login').style.display='none';showPage('menu');$('welcome').innerText='👤 '+account.name;$('myID').innerText=account.id;updateStats();connectSocket().catch(()=>{});}
 function logout(){save();if(socket)socket.disconnect();account=null;document.querySelectorAll('.page').forEach(p=>p.style.display='none');$('login').style.display='block';}
 function updateStats(){$('coins').innerText=coins;$('relics').innerText=relics;$('level').innerText=level;$('shopCoins').innerText=coins;$('skinRelics').innerText=relics;}
-function showPage(id){document.querySelectorAll('.page').forEach(p=>p.style.display='none');$(id).style.display='block';if(id==='shop')renderShop();if(id==='skins')renderSkins();if(id==='advent')renderAdvent();if(id==='friends')renderFriends();if(id==='settings')applyGameSettings();updateStats();}
+function showPage(id){document.querySelectorAll('.page').forEach(p=>p.style.display='none');$(id).style.display='block';if(id==='shop')renderShop();if(id==='skins')renderSkins();if(id==='advent')renderAdvent();if(id==='friends')renderFriends();if(id==='settings')applyGameSettings();if(id==='messages')resetDMPage();updateStats();}
 function renderShop(){let html='';for(let id in weaponData){let w=weaponData[id],owned=inventory.includes(id);html+=`<div class="card"><h3>${w.name}</h3><p>⚔ Урон: ${w.damage}</p><p>💰 Цена: ${w.price}</p><button ${owned?'disabled':''} onclick="buyWeapon('${id}')">${owned?'КУПЛЕНО':'КУПИТЬ'}</button><button onclick="selectWeapon('${id}')">${selectedWeapon===id?'ВЫБРАНО':'ВЫБРАТЬ'}</button></div>`;}$('shopItems').innerHTML=html;}
 function buyWeapon(id){let w=weaponData[id];if(inventory.includes(id))return;if(coins<w.price){alert('Недостаточно монет!');return;}coins-=w.price;inventory.push(id);save();updateStats();renderShop();}
 function selectWeapon(id){if(!inventory.includes(id))return;selectedWeapon=id;save();renderShop();}
@@ -477,6 +499,151 @@ function claimAdvent(day){
  }
  save();updateStats();renderAdvent();renderSkins();
 }
+
+// Личные сообщения. Поиск использует существующий серверный маршрут /api/player/:playerId.
+let dmCurrentPlayer = null;
+let dmRefreshTimer = null;
+
+function resetDMPage(){
+  if(dmRefreshTimer){clearInterval(dmRefreshTimer);dmRefreshTimer=null;}
+  dmCurrentPlayer=null;
+  $('dmChatPanel').style.display='none';
+  $('dmSearchStatus').innerText='';
+  $('dmSearchID').value='';
+  $('dmMessages').innerHTML='';
+  $('dmStatus').innerText='';
+}
+
+async function searchDMPlayer(){
+  const id=$('dmSearchID').value.trim();
+  const token=localStorage.getItem('fronerz_token');
+  if(!id){$('dmSearchStatus').innerText='Введи игровой ID игрока.';return;}
+  if(!token){$('dmSearchStatus').innerText='Сначала войди в аккаунт.';return;}
+
+  $('dmSearchStatus').innerText='Ищем игрока...';
+  try{
+    const r=await fetch('https://fronerz-fight-game-2.onrender.com/api/player/'+encodeURIComponent(id),{
+      headers:{'Authorization':'Bearer '+token}
+    });
+    const d=await r.json();
+    if(!r.ok||!d.ok||!d.player||!d.player.user_id){
+      $('dmSearchStatus').innerText=(d&&d.error)||'Игрок не найден.';
+      return;
+    }
+
+    dmCurrentPlayer=d.player;
+    const name=dmCurrentPlayer.display_name||dmCurrentPlayer.username||'Игрок';
+    $('dmChatTitle').textContent='Переписка с '+name;
+    $('dmSearchStatus').innerText='Игрок найден: '+name;
+    $('dmChatPanel').style.display='block';
+    $('dmMessages').innerHTML='';
+    await loadDMMessages();
+
+    if(dmRefreshTimer)clearInterval(dmRefreshTimer);
+    dmRefreshTimer=setInterval(()=>{
+      if($('messages').style.display!=='none'&&dmCurrentPlayer)loadDMMessages(true);
+    },5000);
+  }catch(e){
+    console.error('FRONERZ DM player search:',e);
+    $('dmSearchStatus').innerText='Не удалось связаться с сервером.';
+  }
+}
+
+async function loadDMMessages(silent=false){
+  if(!dmCurrentPlayer)return;
+  const token=localStorage.getItem('fronerz_token');
+  if(!token){$('dmStatus').innerText='Сначала войди в аккаунт.';return;}
+
+  if(!silent)$('dmStatus').innerText='Загружаем переписку...';
+  try{
+    const r=await fetch('https://fronerz-fight-game-2.onrender.com/api/messages/'+encodeURIComponent(dmCurrentPlayer.user_id),{
+      headers:{'Authorization':'Bearer '+token}
+    });
+    const d=await r.json();
+    if(!r.ok||!d.ok){
+      if(!silent)$('dmStatus').innerText=(d&&d.error)||'Не удалось загрузить сообщения.';
+      return;
+    }
+
+    const list=Array.isArray(d.messages)?d.messages:
+      Array.isArray(d.data)?d.data:
+      Array.isArray(d)?d:[];
+    const box=$('dmMessages');
+    const wasNearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<70;
+    box.innerHTML='';
+
+    if(!list.length){
+      const empty=document.createElement('p');
+      empty.className='small';
+      empty.textContent='Сообщений пока нет. Напиши первым!';
+      box.appendChild(empty);
+    }else{
+      list.forEach(m=>{
+        const line=document.createElement('div');
+        line.className='chatLine';
+        line.style.padding='7px 4px';
+        line.style.borderBottom='1px solid #30466b';
+        const mine=String(m.sender_id||m.senderId||'')===String(
+          (account&&account.user_id)||''
+        );
+        const who=document.createElement('b');
+        who.textContent=mine?'Ты: ':'Собеседник: ';
+        const body=document.createElement('span');
+        body.textContent=String(m.message||m.content||'');
+        line.appendChild(who);
+        line.appendChild(body);
+        if(m.created_at){
+          const time=document.createElement('div');
+          time.className='small';
+          time.textContent=new Date(m.created_at).toLocaleString('ru-RU');
+          line.appendChild(time);
+        }
+        box.appendChild(line);
+      });
+    }
+    if(wasNearBottom)box.scrollTop=box.scrollHeight;
+    if(!silent)$('dmStatus').innerText='';
+  }catch(e){
+    console.error('FRONERZ DM load:',e);
+    if(!silent)$('dmStatus').innerText='Ошибка загрузки переписки.';
+  }
+}
+
+async function sendDMMessage(){
+  if(!dmCurrentPlayer)return;
+  const input=$('dmMessageInput');
+  const message=input.value.trim();
+  const token=localStorage.getItem('fronerz_token');
+  if(!message)return;
+  if(!token){$('dmStatus').innerText='Сначала войди в аккаунт.';return;}
+
+  $('dmStatus').innerText='Отправляем...';
+  try{
+    const r=await fetch('https://fronerz-fight-game-2.onrender.com/api/messages',{
+      method:'POST',
+      headers:{
+        'Content-Type':'application/json',
+        'Authorization':'Bearer '+token
+      },
+      body:JSON.stringify({
+        receiverId:dmCurrentPlayer.user_id,
+        message
+      })
+    });
+    const d=await r.json();
+    if(!r.ok||!d.ok){
+      $('dmStatus').innerText=(d&&d.error)||'Не удалось отправить сообщение.';
+      return;
+    }
+    input.value='';
+    $('dmStatus').innerText='';
+    await loadDMMessages();
+  }catch(e){
+    console.error('FRONERZ DM send:',e);
+    $('dmStatus').innerText='Ошибка отправки сообщения.';
+  }
+}
+
 async function addFriend(){
   const id=$('friendID').value.trim();
   const token=localStorage.getItem('fronerz_token');
