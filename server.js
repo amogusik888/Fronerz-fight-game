@@ -457,7 +457,7 @@ function emitCombatState(room) {
 }
 
 function checkTeamDefeated(room) {
-  if (!room  !room.started  room.defeated || room.players.size === 0) return;
+    if (!room || !room.started || room.defeated || room.players.size === 0) return;
 
   const allDown = [...room.players.values()].every(p => p.down);
 
