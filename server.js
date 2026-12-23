@@ -310,6 +310,34 @@ app.post('/api/messages', requireAuth, async (req, res) => {
   }
 });
 
+app.post('/api/progress', requireAuth, async (req, res) => {
+  try {
+    const { coins, relics, inventory, skin, unlockedSkins, selectedWeapon, level } = req.body;
+
+    const { data, error } = await supabase
+      .from('profiles')
+      .update({
+        coins: Math.max(0, Number(coins) || 0),
+        relics: Math.max(0, Number(relics) || 0),
+        inventory: Array.isArray(inventory) ? inventory : ['pistol'],
+        skin_color: typeof skin === 'string' ? skin : '#00eaff',
+        unlocked_skins: Array.isArray(unlockedSkins) ? unlockedSkins : ['#00eaff'],
+        selected_weapon: typeof selectedWeapon === 'string' ? selectedWeapon : 'pistol',
+        level: Math.max(1, Number(level) || 1)
+      })
+      .eq('user_id', req.user.id)
+      .select()
+      .single();
+
+    if (error) throw error;
+
+    res.json({ ok: true, profile: data });
+  } catch (error) {
+    console.error('FRONERZ progress:', error.message);
+    res.status(500).json({ ok: false, error: 'Не удалось сохранить прогресс.' });
+  }
+});
+
 function makeCode() {
   return Math.random().toString(36).slice(2, 8).toUpperCase().padEnd(6, '0');
 }
