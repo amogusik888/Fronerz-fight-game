@@ -242,14 +242,11 @@ app.get('/api/messages/:friendId', requireAuth, async (req, res) => {
       return res.status(400).json({ ok: false, error: 'Неверный ID игрока.' });
     }
 
-    if (!await areFriends(me, friend)) {
-      return res.status(403).json({ ok: false, error: 'Игрок не в друзьях.' });
-    }
-
+    
     const { data, error } = await supabase
       .from('messages')
       .select('*')
-      .or(and(sender_id.eq.${me},receiver_id.eq.${friend}),and(sender_id.eq.${friend},receiver_id.eq.${me}))
+      .or(`and(sender_id.eq.${me},receiver_id.eq.${friend}),and(sender_id.eq.${friend},receiver_id.eq.${me})`)
       .order('created_at', { ascending: true })
       .limit(200);
 
@@ -281,10 +278,6 @@ app.post('/api/messages', requireAuth, async (req, res) => {
 
     if (!message || message.length > 1000) {
       return res.status(400).json({ ok: false, error: 'Сообщение должно содержать от 1 до 1000 символов.' });
-    }
-
-    if (!await areFriends(sender, receiver)) {
-      return res.status(403).json({ ok: false, error: 'Можно писать только друзьям.' });
     }
 
     const { data, error } = await supabase
