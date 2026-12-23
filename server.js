@@ -373,12 +373,54 @@ app.post('/api/progress', requireAuth, async (req, res) => {
   }
 });
 
+// Поиск игрока по игровому ID.
+app.get('/api/player/:playerId', requireAuth, async (req, res) => {
+  try {
+    const playerId = String(req.params.playerId || '').trim().toUpperCase();
+
+    if (!playerId) {
+      return res.status(400).json({
+        ok: false,
+        error: 'Укажи ID игрока.'
+      });
+    }
+
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('user_id, username, display_name, player_id, level, skin_color, wins, matches')
+      .eq('player_id', playerId)
+      .maybeSingle();
+
+    if (error) throw error;
+
+    if (!data) {
+      return res.status(404).json({
+        ok: false,
+        error: 'Игрок не найден.'
+      });
+    }
+
+    return res.json({
+      ok: true,
+      player: data
+    });
+
+  } catch (error) {
+    console.error('FRONERZ player search:', error.message);
+
+    return res.status(500).json({
+      ok: false,
+      error: 'Ошибка поиска игрока.'
+    });
+  }
+});
+
 function makeCode() {
   return Math.random().toString(36).slice(2, 8).toUpperCase().padEnd(6, '0');
 }
 
 function cleanName(value) {
-  return String(value  'Игрок').replace(/[<>"'&]/g, '').trim().slice(0, 20)  'Игрок';
+  return String(value || 'Игрок').replace(/[<>"'&]/g, '').trim().slice(0, 20) || 'Игрок';
 }
 
 function cleanMessage(value) {
