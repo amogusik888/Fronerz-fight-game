@@ -712,7 +712,7 @@ io.on('connection', socket => {
       const currentRoom = rooms.get(room.code);
       const currentPlayer = currentRoom?.players.get(socket.id);
 
-      if (!currentRoom  currentRoom.defeated  !currentPlayer || !currentPlayer.down) {
+      if (!currentRoom || currentRoom.defeated || !currentPlayer || !currentPlayer.down) {
         return;
       }
 
@@ -730,7 +730,7 @@ io.on('connection', socket => {
 
   socket.on('bossState', data => {
     const room = rooms.get(socket.data.roomCode);
-    if (!room  !room.started  room.hostId !== socket.id) return;
+    if (!room || !room.started || room.hostId !== socket.id) return;
 
     const x = Math.max(0, Math.min(900, Number(data?.x) || 0));
     const y = Math.max(0, Math.min(550, Number(data?.y) || 0));
@@ -741,7 +741,7 @@ io.on('connection', socket => {
   socket.on('bossDamage', data => {
     const room = rooms.get(socket.data.roomCode);
 
-    if (!room  !room.started  room.defeated) return;
+    if (!room || !room.started || room.defeated) return;
 
     const damage = Math.max(0, Math.min(250, Number(data?.damage) || 0));
 
