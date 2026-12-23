@@ -501,17 +501,26 @@ async function addFriend(){
       }
     );
 
-    const d=await r.json();
+    const raw=await r.text();
+    let d;
+
+    try{
+      d=JSON.parse(raw);
+    }catch{
+      throw new Error('Сервер ответил не JSON. HTTP '+r.status);
+    }
 
     if(!r.ok||!d.ok){
-      $('friendMsg').innerText=d.error||'Игрок не найден.';
+      $('friendMsg').innerText='Ошибка HTTP '+r.status+': '+(d.error||'Игрок не найден.');
       return;
     }
 
     $('friendMsg').innerText=
       'Игрок найден: '+(d.player.username||d.player.display_name);
+
   }catch(e){
-    $('friendMsg').innerText='Ошибка соединения с сервером.';
+    console.error('FRONERZ friend search:',e);
+    $('friendMsg').innerText='Ошибка: '+e.message;
   }
 }
 function renderFriends(){$('friendList').innerHTML=friends.length?friends.map(id=>'<div class="card">👤 '+id+'</div>').join(''):'Пока нет друзей.';}
