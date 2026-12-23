@@ -186,6 +186,42 @@ app.post('/api/login', async (req, res) => {
     });
   }
 });
+
+async function requireAuth(req, res, next) {
+  try {
+    const header = req.headers.authorization || '';
+    const token = header.startsWith('Bearer ')
+      ? header.slice(7)
+      : '';
+
+    if (!token) {
+      return res.status(401).json({
+        ok: false,
+        error: 'Необходим вход в аккаунт.'
+      });
+    }
+
+    const { data, error } = await authClient.auth.getUser(token);
+
+    if (error || !data.user) {
+      return res.status(401).json({
+        ok: false,
+        error: 'Недействительный токен.'
+      });
+    }
+
+    req.user = data.user;
+    next();
+  } catch (error) {
+    console.error('FRONERZ auth:', error.message);
+
+    return res.status(500).json({
+      ok: false,
+      error: 'Ошибка авторизации.'
+    });
+  }
+}
+
 function makeCode() {
   return Math.random().toString(36).slice(2, 8).toUpperCase().padEnd(6, '0');
 }
