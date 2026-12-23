@@ -311,6 +311,37 @@ app.post('/api/messages', requireAuth, async (req, res) => {
 });
 
 app.post('/api/progress', requireAuth, async (req, res) => {
+  app.get('/api/player/:playerId', requireAuth, async (req, res) => {
+  try {
+    const playerId = String(req.params.playerId || '').trim();
+
+    if (!playerId || playerId.length > 40) {
+      return res.status(400).json({ ok: false, error: 'Неверный ID.' });
+    }
+
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('user_id, player_id, username, display_name, skin_color, level')
+      .eq('player_id', playerId)
+      .maybeSingle();
+
+    if (error) throw error;
+
+    if (!data) {
+      return res.status(404).json({ ok: false, error: 'Игрок не найден.' });
+    }
+
+    if (data.user_id === req.user.id) {
+      return res.status(400).json({ ok: false, error: 'Это твой ID.' });
+    }
+
+    res.json({ ok: true, player: data });
+  } catch (error) {
+    console.error('FRONERZ player search:', error.message);
+    res.status(500).json({ ok: false, error: 'Ошибка поиска игрока.' });
+  }
+});
+  
   try {
     const { coins, relics, inventory, skin, unlockedSkins, selectedWeapon, level } = req.body;
 
