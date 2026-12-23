@@ -222,6 +222,94 @@ async function requireAuth(req, res, next) {
   }
 }
 
+
+async function areFriends(user1, user2) {
+  const [user_a, user_b] = [user1, user2].sort();
+
+  const { data, error } = await supabase
+    .from('friendships')
+    .select('user_a')
+    .eq('user_a', user_a)
+    .eq('user_b', user_b)
+    .maybeSingle();
+
+  if (error) throw error;
+  return !!data;
+}
+
+app.get('/api/messages/:friendId', requireAuth, async (req, res) => {
+  try {
+    const me = req.user.id;
+    const friend = req.params.friendId;
+
+    if (!/^[0-9a-f-]{36}$/i.test(friend) || friend === me) {
+      return res.status(400).json({ ok: false, error: 'Неверный ID игрока.' });
+    }
+
+    if (!await areFriends(me, friend)) {
+      return res.status(403).json({ ok: false, error: 'Игрок не в друзьях.' });
+    }
+
+    const { data, error } = await supabase
+      .from('messages')
+      .select('*')
+      .or(`and(sender_id.eq.${me},receiver_id.eq.${friend}),and(sender_id.eq.${friend},receiver_id.eq.${me})`)
+      .order('created_at', { ascending: true })
+      .limit(200);
+
+    if (error) throw error;
+
+    await supabase
+      .from('messages')
+      .update({ read_at: new Date().toISOString() })
+      .eq('sender_id', friend)
+      .eq('receiver_id', me)
+      .is('read_at', null);
+
+    res.json({ ok: true, messages: data });
+  } catch (error) {
+    console.error('FRONERZ messages:', error.message);
+    res.status(500).json({ ok: false, error: 'Не удалось загрузить сообщения.' });
+  }
+});
+
+app.post('/api/messages', requireAuth, async (req, res) => {
+  try {
+    const sender = req.user.id;
+    const receiver = String(req.body.receiverId || '');
+    const message = String(req.body.message || '').trim();
+
+    if (!/^[0-9a-f-]{36}$/i.test(receiver) || receiver === sender) {
+      return res.status(400).json({ ok: false, error: 'Неверный получатель.' });
+    }
+
+    if (!message || message.length > 1000) {
+      return res.status(400).json({ ok: false, error: 'Сообщение должно содержать от 1 до 1000 символов.' });
+    }
+
+    if (!await areFriends(sender, receiver)) {
+      return res.status(403).json({ ok: false, error: 'Можно писать только друзьям.' });
+    }
+
+    const { data, error } = await supabase
+      .from('messages')
+      .insert({
+        sender_id: sender,
+        receiver_id: receiver,
+        message
+      })
+      .select()
+      .single();
+
+    if (error) throw error;
+
+    res.json({ ok: true, message: data });
+  } catch (error) {
+    console.error('FRONERZ send message:', error.message);
+    res.status(500).json({ ok: false, error: 'Не удалось отправить сообщение.' });
+  }
+});
+
 function makeCode() {
   return Math.random().toString(36).slice(2, 8).toUpperCase().padEnd(6, '0');
 }
