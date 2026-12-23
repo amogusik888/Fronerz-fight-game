@@ -228,21 +228,26 @@ app.post('/api/login', async (req, res) => {
 async function requireAuth(req, res, next) {
   try {
     const header = req.headers.authorization || '';
-
     const token = header.startsWith('Bearer ')
       ? header.slice(7)
       : '';
 
+    console.log('DM AUTH:', {
+      hasToken: Boolean(token),
+      tokenLength: token.length
+    });
+
     if (!token) {
       return res.status(401).json({
         ok: false,
-        error: 'Необходим вход в аккаунт.'
+        error: 'Токен не получен.'
       });
     }
 
     const { data, error } = await authClient.auth.getUser(token);
 
     if (error || !data.user) {
+      console.log('DM AUTH ERROR:', error?.message);
       return res.status(401).json({
         ok: false,
         error: 'Недействительный токен.'
@@ -251,10 +256,8 @@ async function requireAuth(req, res, next) {
 
     req.user = data.user;
     next();
-
   } catch (error) {
-    console.error('FRONERZ auth:', error.message);
-
+    console.error('DM AUTH SERVER ERROR:', error.message);
     return res.status(500).json({
       ok: false,
       error: 'Ошибка авторизации.'
