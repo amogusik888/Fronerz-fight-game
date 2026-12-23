@@ -372,6 +372,7 @@ function save(){
 }
 
  async function loginUser(){
+   localStorage.removeItem('fronerz_token');
   const name=$('username').value.trim();
   const pass=$('password').value;
 
