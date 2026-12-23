@@ -137,9 +137,7 @@ app.post('/api/register', async (req, res) => {
       error: 'Не удалось создать аккаунт.'
     });
   }
-});
-
-app.post('/api/login', async (req, res) => {
+});app.post('/api/login', async (req, res) => {
   try {
     const username = normalizeUsername(req.body.username);
     const password = String(req.body.password || '');
@@ -162,7 +160,6 @@ app.post('/api/login', async (req, res) => {
         error: 'Неверный ник или пароль.'
       });
     }
-
     const { data: profile, error: profileError } = await supabase
       .from('profiles')
       .select('*')
@@ -222,7 +219,6 @@ async function requireAuth(req, res, next) {
   }
 }
 
-
 async function areFriends(user1, user2) {
   const [user_a, user_b] = [user1, user2].sort();
 
@@ -253,7 +249,7 @@ app.get('/api/messages/:friendId', requireAuth, async (req, res) => {
     const { data, error } = await supabase
       .from('messages')
       .select('*')
-      .or(`and(sender_id.eq.${me},receiver_id.eq.${friend}),and(sender_id.eq.${friend},receiver_id.eq.${me})`)
+      .or(and(sender_id.eq.${me},receiver_id.eq.${friend}),and(sender_id.eq.${friend},receiver_id.eq.${me}))
       .order('created_at', { ascending: true })
       .limit(200);
 
@@ -310,38 +306,46 @@ app.post('/api/messages', requireAuth, async (req, res) => {
   }
 });
 
-app.post('/api/progress', requireAuth, async (req, res) => {
-  app.get('/api/player/:playerId', requireAuth, async (req, res) => {
+// Поиск игрока по игровому ID.
+app.get('/api/player/:playerId', requireAuth, async (req, res) => {
   try {
-    const playerId = String(req.params.playerId || '').trim();
+    const playerId = String(req.params.playerId || '').trim().toUpperCase();
 
     if (!playerId || playerId.length > 40) {
       return res.status(400).json({ ok: false, error: 'Неверный ID.' });
     }
-
     const { data, error } = await supabase
       .from('profiles')
       .select('user_id, player_id, username, display_name, skin_color, level')
-      .eq('player_id', playerId)
-      .maybeSingle();
+      .limit(1000);
 
     if (error) throw error;
 
-    if (!data) {
+    const player = (data || []).find(profile => {
+      const savedId = String(profile.player_id || '').toUpperCase();
+      const fallbackId = profile.user_id
+        ? 'FR' + String(profile.user_id).slice(0, 8).toUpperCase()
+        : '';
+      return savedId === playerId || fallbackId === playerId;
+    });
+
+    if (!player) {
       return res.status(404).json({ ok: false, error: 'Игрок не найден.' });
     }
 
-    if (data.user_id === req.user.id) {
+    if (player.user_id === req.user.id) {
       return res.status(400).json({ ok: false, error: 'Это твой ID.' });
     }
 
-    res.json({ ok: true, player: data });
+    return res.json({ ok: true, player });
   } catch (error) {
     console.error('FRONERZ player search:', error.message);
-    res.status(500).json({ ok: false, error: 'Ошибка поиска игрока.' });
+    return res.status(500).json({ ok: false, error: 'Ошибка поиска игрока.' });
   }
 });
-  
+
+// Сохранение игрового прогресса.
+app.post('/api/progress', requireAuth, async (req, res) => {
   try {
     const { coins, relics, inventory, skin, unlockedSkins, selectedWeapon, level } = req.body;
 
@@ -374,7 +378,7 @@ function makeCode() {
 }
 
 function cleanName(value) {
-  return String(value || 'Игрок').replace(/[<>"'&]/g, '').trim().slice(0, 20) || 'Игрок';
+  return String(value  'Игрок').replace(/[<>"'&]/g, '').trim().slice(0, 20)  'Игрок';
 }
 
 function cleanMessage(value) {
@@ -418,7 +422,7 @@ function emitCombatState(room) {
 }
 
 function checkTeamDefeated(room) {
-  if (!room || !room.started || room.defeated || room.players.size === 0) return;
+  if (!room  !room.started  room.defeated || room.players.size === 0) return;
 
   const allDown = [...room.players.values()].every(p => p.down);
 
@@ -652,7 +656,7 @@ io.on('connection', socket => {
   socket.on('playerDown', () => {
     const room = rooms.get(socket.data.roomCode);
 
-    if (!room || !room.started || room.defeated) return;
+    if (!room  !room.started  room.defeated) return;
 
     const player = room.players.get(socket.id);
 
@@ -673,7 +677,7 @@ io.on('connection', socket => {
       const currentRoom = rooms.get(room.code);
       const currentPlayer = currentRoom?.players.get(socket.id);
 
-      if (!currentRoom || currentRoom.defeated || !currentPlayer || !currentPlayer.down) {
+      if (!currentRoom  currentRoom.defeated  !currentPlayer || !currentPlayer.down) {
         return;
       }
 
@@ -691,8 +695,7 @@ io.on('connection', socket => {
 
   socket.on('bossState', data => {
     const room = rooms.get(socket.data.roomCode);
-
-    if (!room || !room.started || room.hostId !== socket.id) return;
+    if (!room  !room.started  room.hostId !== socket.id) return;
 
     const x = Math.max(0, Math.min(900, Number(data?.x) || 0));
     const y = Math.max(0, Math.min(550, Number(data?.y) || 0));
@@ -703,7 +706,7 @@ io.on('connection', socket => {
   socket.on('bossDamage', data => {
     const room = rooms.get(socket.data.roomCode);
 
-    if (!room || !room.started || room.defeated) return;
+    if (!room  !room.started  room.defeated) return;
 
     const damage = Math.max(0, Math.min(250, Number(data?.damage) || 0));
 
@@ -797,7 +800,7 @@ io.on('connection', socket => {
   });
 
   socket.on('collectEventItem', () => {
-    if (!globalEvent || globalEvent.type !== 'snow' || globalEvent.endsAt <= Date.now()) {
+    if (!globalEvent  globalEvent.type !== 'snow'  globalEvent.endsAt <= Date.now()) {
       return;
     }
 
@@ -821,5 +824,5 @@ io.on('connection', socket => {
 });
 
 server.listen(PORT, () => {
-  console.log(`FRONERZ FIGHT GAME server running on port ${PORT}`);
+  console.log(FRONERZ FIGHT GAME server running on port ${PORT});
 });
