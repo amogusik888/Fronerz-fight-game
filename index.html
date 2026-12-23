@@ -292,7 +292,31 @@ function startGlobalEvent(type){if(!adminAuthenticated||!socket||!socket.connect
 
 
 loadGameSettings();
-function save(){if(!account)return;Object.assign(account,{level,coins,relics,inventory,skin,unlockedSkins,friends,adventClaims,selectedWeapon});localStorage.setItem('arena_'+account.name,JSON.stringify(account));}
+function save(){
+  if(!account)return;
+
+  Object.assign(account,{
+    level,coins,relics,inventory,skin,
+    unlockedSkins,friends,adventClaims,selectedWeapon
+  });
+
+  localStorage.setItem('arena_'+account.name,JSON.stringify(account));
+
+  const token=localStorage.getItem('fronerz_token');
+  if(token){
+    fetch('https://fronerz-fight-game-2.onrender.com/api/progress',{
+      method:'POST',
+      headers:{
+        'Content-Type':'application/json',
+        'Authorization':'Bearer '+token
+      },
+      body:JSON.stringify({
+        level,coins,relics,inventory,skin,
+        unlockedSkins,selectedWeapon
+      })
+    }).catch(()=>{});
+  }
+}
  
  async function register(){
   const name=$('username').value.trim();
@@ -325,7 +349,7 @@ function save(){if(!account)return;Object.assign(account,{level,coins,relics,inv
   }
 }
 
-async function loginUser(){
+ async function loginUser(){
   const name=$('username').value.trim();
   const pass=$('password').value;
 
@@ -350,11 +374,11 @@ async function loginUser(){
         name:p.username||name,
         id:p.player_id||('FR'+p.user_id.slice(0,8).toUpperCase()),
         level:p.level||1,
-        coins:0,
-        relics:0,
-        inventory:['pistol'],
+        coins:p.coins||0,
+        relics:p.relics||0,
+        inventory:p.inventory||['pistol'],
         skin:p.skin_color||'#00eaff',
-        unlockedSkins:['#00eaff'],
+        unlockedSkins:p.unlocked_skins||['#00eaff'],
         friends:[],
         adventClaims:[]
       };
