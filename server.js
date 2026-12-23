@@ -691,7 +691,7 @@ io.on('connection', socket => {
   socket.on('playerDown', () => {
     const room = rooms.get(socket.data.roomCode);
 
-    if (!room  !room.started  room.defeated) return;
+    if (!room || !room.started || room.defeated) return;
 
     const player = room.players.get(socket.id);
 
