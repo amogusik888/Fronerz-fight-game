@@ -1,20 +1,35 @@
+
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
 const crypto = require('crypto');
-
+const path = require('path');
 const { createClient } = require('@supabase/supabase-js');
 
-if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SECRET_KEY) {
-  throw new Error('Supabase environment variables are missing');
+const SUPABASE_URL = process.env.SUPABASE_URL;
+const SUPABASE_SECRET_KEY = process.env.SUPABASE_SECRET_KEY;
+const SUPABASE_PUBLIC_KEY =
+  process.env.SUPABASE_PUBLISHABLE_KEY ||
+  process.env.SUPABASE_ANON_KEY;
+
+if (!SUPABASE_URL || !SUPABASE_SECRET_KEY || !SUPABASE_PUBLIC_KEY) {
+  throw new Error(
+    'Missing Supabase environment variables: SUPABASE_URL, SUPABASE_SECRET_KEY and SUPABASE_PUBLISHABLE_KEY (or SUPABASE_ANON_KEY) are required.'
+  );
 }
 
 const supabase = createClient(
-  process.env.SUPABASE_URL,
-  process.env.SUPABASE_SECRET_KEY
+  SUPABASE_URL,
+  SUPABASE_SECRET_KEY
+);
+
+const authClient = createClient(
+  SUPABASE_URL,
+  SUPABASE_PUBLIC_KEY
 );
 
 const app = express();
+
 app.use((req, res, next) => {
   res.header('Access-Control-Allow-Origin', '*');
   res.header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
@@ -27,9 +42,15 @@ app.use((req, res, next) => {
   next();
 });
 
+app.use(express.json({ limit: '20kb' }));
+
 const server = http.createServer(app);
+
 const io = new Server(server, {
-  cors: { origin: '*', methods: ['GET', 'POST'] },
+  cors: {
+    origin: '*',
+    methods: ['GET', 'POST']
+  },
   pingInterval: 25000,
   pingTimeout: 60000
 });
@@ -37,27 +58,32 @@ const io = new Server(server, {
 const PORT = process.env.PORT || 3000;
 const RESPAWN_MS = 10000;
 const EVENT_DURATION_MS = 50000;
+
 const rooms = new Map();
+
 let globalEvent = null;
 let globalEventTimer = null;
 
 app.use(express.static(__dirname));
-app.get('/health', (_req, res) => res.json({ ok: true, rooms: rooms.size, globalEvent: globalEvent?.type || null }));
-app.get('/', (_req, res) => res.sendFile(require('path').join(__dirname, 'index.html')));
+
+app.get('/health', (_req, res) => {
+  res.json({
+    ok: true,
+    rooms: rooms.size,
+    globalEvent: globalEvent?.type || null
+  });
+});
+
+app.get('/', (_req, res) => {
+  res.sendFile(path.join(__dirname, 'index.html'));
+});
 
 // =====================================
 // FRONERZ FRIENDS — CLOUD AUTH
 // =====================================
 
-const authClient = createClient(
-  process.env.SUPABASE_URL,
-  process.env.SUPABASE_PUBLISHABLE_KEY
-);
-
 function normalizeUsername(value) {
-  return String(value || '')
-    .trim()
-    .toLowerCase();
+  return String(value || '').trim().toLowerCase();
 }
 
 function validUsername(value) {
@@ -68,7 +94,9 @@ function accountEmail(username) {
   return username + '@accounts.fronerz.invalid';
 }
 
-app.use(express.json({ limit: '20kb' }));
+// =====================================
+// REGISTER
+// =====================================
 
 app.post('/api/register', async (req, res) => {
   try {
@@ -89,11 +117,13 @@ app.post('/api/register', async (req, res) => {
       });
     }
 
-    const { data: existing } = await supabase
+    const { data: existing, error: existingError } = await supabase
       .from('profiles')
       .select('user_id')
       .eq('username', username)
       .maybeSingle();
+
+    if (existingError) throw existingError;
 
     if (existing) {
       return res.status(409).json({
@@ -137,7 +167,13 @@ app.post('/api/register', async (req, res) => {
       error: 'Не удалось создать аккаунт.'
     });
   }
-});app.post('/api/login', async (req, res) => {
+});
+
+// =====================================
+// LOGIN
+// =====================================
+
+app.post('/api/login', async (req, res) => {
   try {
     const username = normalizeUsername(req.body.username);
     const password = String(req.body.password || '');
@@ -160,6 +196,7 @@ app.post('/api/register', async (req, res) => {
         error: 'Неверный ник или пароль.'
       });
     }
+
     const { data: profile, error: profileError } = await supabase
       .from('profiles')
       .select('*')
@@ -184,9 +221,14 @@ app.post('/api/register', async (req, res) => {
   }
 });
 
+// =====================================
+// AUTH MIDDLEWARE
+// =====================================
+
 async function requireAuth(req, res, next) {
   try {
     const header = req.headers.authorization || '';
+
     const token = header.startsWith('Bearer ')
       ? header.slice(7)
       : '';
@@ -209,6 +251,7 @@ async function requireAuth(req, res, next) {
 
     req.user = data.user;
     next();
+
   } catch (error) {
     console.error('FRONERZ auth:', error.message);
 
@@ -219,19 +262,12 @@ async function requireAuth(req, res, next) {
   }
 }
 
-async function areFriends(user1, user2) {
-  const [user_a, user_b] = [user1, user2].sort();
+// =====================================
+// PRIVATE MESSAGES
+// =====================================
 
-  const { data, error } = await supabase
-    .from('friendships')
-    .select('user_a')
-    .eq('user_a', user_a)
-    .eq('user_b', user_b)
-    .maybeSingle();
-
-  if (error) throw error;
-  return !!data;
-}
+// Загрузка переписки с любым игроком.
+// Дружба для этого не требуется.
 
 app.get('/api/messages/:friendId', requireAuth, async (req, res) => {
   try {
@@ -239,32 +275,53 @@ app.get('/api/messages/:friendId', requireAuth, async (req, res) => {
     const friend = req.params.friendId;
 
     if (!/^[0-9a-f-]{36}$/i.test(friend) || friend === me) {
-      return res.status(400).json({ ok: false, error: 'Неверный ID игрока.' });
+      return res.status(400).json({
+        ok: false,
+        error: 'Неверный ID игрока.'
+      });
     }
 
-    
     const { data, error } = await supabase
       .from('messages')
       .select('*')
-      .or(`and(sender_id.eq.${me},receiver_id.eq.${friend}),and(sender_id.eq.${friend},receiver_id.eq.${me})`)
+      .or(
+        `and(sender_id.eq.${me},receiver_id.eq.${friend}),and(sender_id.eq.${friend},receiver_id.eq.${me})`
+      )
       .order('created_at', { ascending: true })
       .limit(200);
 
     if (error) throw error;
 
-    await supabase
+    // Отмечаем входящие сообщения как прочитанные.
+    const { error: updateError } = await supabase
       .from('messages')
-      .update({ read_at: new Date().toISOString() })
+      .update({
+        read_at: new Date().toISOString()
+      })
       .eq('sender_id', friend)
       .eq('receiver_id', me)
       .is('read_at', null);
 
-    res.json({ ok: true, messages: data });
+    if (updateError) {
+      console.error('FRONERZ read messages:', updateError.message);
+    }
+
+    return res.json({
+      ok: true,
+      messages: data
+    });
+
   } catch (error) {
     console.error('FRONERZ messages:', error.message);
-    res.status(500).json({ ok: false, error: 'Не удалось загрузить сообщения.' });
+
+    return res.status(500).json({
+      ok: false,
+      error: 'Не удалось загрузить сообщения.'
+    });
   }
 });
+
+// Отправка сообщения любому игроку.
 
 app.post('/api/messages', requireAuth, async (req, res) => {
   try {
@@ -273,11 +330,17 @@ app.post('/api/messages', requireAuth, async (req, res) => {
     const message = String(req.body.message || '').trim();
 
     if (!/^[0-9a-f-]{36}$/i.test(receiver) || receiver === sender) {
-      return res.status(400).json({ ok: false, error: 'Неверный получатель.' });
+      return res.status(400).json({
+        ok: false,
+        error: 'Неверный получатель.'
+      });
     }
 
     if (!message || message.length > 1000) {
-      return res.status(400).json({ ok: false, error: 'Сообщение должно содержать от 1 до 1000 символов.' });
+      return res.status(400).json({
+        ok: false,
+        error: 'Сообщение должно содержать от 1 до 1000 символов.'
+      });
     }
 
     const { data, error } = await supabase
@@ -292,21 +355,40 @@ app.post('/api/messages', requireAuth, async (req, res) => {
 
     if (error) throw error;
 
-    res.json({ ok: true, message: data });
+    return res.json({
+      ok: true,
+      message: data
+    });
+
   } catch (error) {
     console.error('FRONERZ send message:', error.message);
-    res.status(500).json({ ok: false, error: 'Не удалось отправить сообщение.' });
+
+    return res.status(500).json({
+      ok: false,
+      error: 'Не удалось отправить сообщение.'
+    });
   }
 });
 
-// Поиск игрока по игровому ID.
+// =====================================
+// PLAYER SEARCH
+// =====================================
+
+// Поиск игрока по игровому ID или резервному ID.
+
 app.get('/api/player/:playerId', requireAuth, async (req, res) => {
   try {
-    const playerId = String(req.params.playerId || '').trim().toUpperCase();
+    const playerId = String(req.params.playerId || '')
+      .trim()
+      .toUpperCase();
 
     if (!playerId || playerId.length > 40) {
-      return res.status(400).json({ ok: false, error: 'Неверный ID.' });
+      return res.status(400).json({
+        ok: false,
+        error: 'Неверный ID.'
+      });
     }
+
     const { data, error } = await supabase
       .from('profiles')
       .select('user_id, player_id, username, display_name, skin_color, level')
@@ -316,86 +398,31 @@ app.get('/api/player/:playerId', requireAuth, async (req, res) => {
 
     const player = (data || []).find(profile => {
       const savedId = String(profile.player_id || '').toUpperCase();
+
       const fallbackId = profile.user_id
         ? 'FR' + String(profile.user_id).slice(0, 8).toUpperCase()
         : '';
+
       return savedId === playerId || fallbackId === playerId;
     });
 
     if (!player) {
-      return res.status(404).json({ ok: false, error: 'Игрок не найден.' });
-    }
-
-    if (player.user_id === req.user.id) {
-      return res.status(400).json({ ok: false, error: 'Это твой ID.' });
-    }
-
-    return res.json({ ok: true, player });
-  } catch (error) {
-    console.error('FRONERZ player search:', error.message);
-    return res.status(500).json({ ok: false, error: 'Ошибка поиска игрока.' });
-  }
-});
-
-// Сохранение игрового прогресса.
-app.post('/api/progress', requireAuth, async (req, res) => {
-  try {
-    const { coins, relics, inventory, skin, unlockedSkins, selectedWeapon, level } = req.body;
-
-    const { data, error } = await supabase
-      .from('profiles')
-      .update({
-        coins: Math.max(0, Number(coins) || 0),
-        relics: Math.max(0, Number(relics) || 0),
-        inventory: Array.isArray(inventory) ? inventory : ['pistol'],
-        skin_color: typeof skin === 'string' ? skin : '#00eaff',
-        unlocked_skins: Array.isArray(unlockedSkins) ? unlockedSkins : ['#00eaff'],
-        selected_weapon: typeof selectedWeapon === 'string' ? selectedWeapon : 'pistol',
-        level: Math.max(1, Number(level) || 1)
-      })
-      .eq('user_id', req.user.id)
-      .select()
-      .single();
-
-    if (error) throw error;
-
-    res.json({ ok: true, profile: data });
-  } catch (error) {
-    console.error('FRONERZ progress:', error.message);
-    res.status(500).json({ ok: false, error: 'Не удалось сохранить прогресс.' });
-  }
-});
-
-// Поиск игрока по игровому ID.
-app.get('/api/player/:playerId', requireAuth, async (req, res) => {
-  try {
-    const playerId = String(req.params.playerId || '').trim().toUpperCase();
-
-    if (!playerId) {
-      return res.status(400).json({
-        ok: false,
-        error: 'Укажи ID игрока.'
-      });
-    }
-
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('user_id, username, display_name, player_id, level, skin_color, wins, matches')
-      .eq('player_id', playerId)
-      .maybeSingle();
-
-    if (error) throw error;
-
-    if (!data) {
       return res.status(404).json({
         ok: false,
         error: 'Игрок не найден.'
       });
     }
 
+    if (player.user_id === req.user.id) {
+      return res.status(400).json({
+        ok: false,
+        error: 'Это твой ID.'
+      });
+    }
+
     return res.json({
       ok: true,
-      player: data
+      player
     });
 
   } catch (error) {
@@ -408,16 +435,82 @@ app.get('/api/player/:playerId', requireAuth, async (req, res) => {
   }
 });
 
+// =====================================
+// SAVE PROGRESS
+// =====================================
+
+app.post('/api/progress', requireAuth, async (req, res) => {
+  try {
+    const {
+      coins,
+      relics,
+      inventory,
+      skin,
+      unlockedSkins,
+      selectedWeapon,
+      level
+    } = req.body;
+
+    const { data, error } = await supabase
+      .from('profiles')
+      .update({
+        coins: Math.max(0, Number(coins) || 0),
+        relics: Math.max(0, Number(relics) || 0),
+        inventory: Array.isArray(inventory) ? inventory : ['pistol'],
+        skin_color: typeof skin === 'string' ? skin : '#00eaff',
+        unlocked_skins: Array.isArray(unlockedSkins)
+          ? unlockedSkins
+          : ['#00eaff'],
+        selected_weapon: typeof selectedWeapon === 'string'
+          ? selectedWeapon
+          : 'pistol',
+        level: Math.max(1, Number(level) || 1)
+      })
+      .eq('user_id', req.user.id)
+      .select()
+      .single();
+
+    if (error) throw error;
+
+    return res.json({
+      ok: true,
+      profile: data
+    });
+
+  } catch (error) {
+    console.error('FRONERZ progress:', error.message);
+
+    return res.status(500).json({
+      ok: false,
+      error: 'Не удалось сохранить прогресс.'
+    });
+  }
+});
+
+// =====================================
+// GAME HELPERS
+// =====================================
+
 function makeCode() {
-  return Math.random().toString(36).slice(2, 8).toUpperCase().padEnd(6, '0');
+  return Math.random()
+    .toString(36)
+    .slice(2, 8)
+    .toUpperCase()
+    .padEnd(6, '0');
 }
 
 function cleanName(value) {
-  return String(value || 'Игрок').replace(/[<>"'&]/g, '').trim().slice(0, 20) || 'Игрок';
+  return String(value || 'Игрок')
+    .replace(/[<>"'&]/g, '')
+    .trim()
+    .slice(0, 20) || 'Игрок';
 }
 
 function cleanMessage(value) {
-  return String(value || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 180);
+  return String(value || '')
+    .replace(/[\u0000-\u001f<>]/g, '')
+    .trim()
+    .slice(0, 180);
 }
 
 function roomPlayers(room) {
@@ -448,16 +541,22 @@ function emitRoomUpdate(room) {
 
 function emitCombatState(room) {
   const players = roomPlayers(room);
+
   io.to(room.code).emit('teamCombatState', { players });
 
   for (const p of room.players.values()) {
     const others = players.filter(x => x.id !== p.id);
-    io.to(p.id).emit('teamCombatState', { players: others });
+
+    io.to(p.id).emit('teamCombatState', {
+      players: others
+    });
   }
 }
 
 function checkTeamDefeated(room) {
-    if (!room || !room.started || room.defeated || room.players.size === 0) return;
+  if (!room || !room.started || room.defeated || room.players.size === 0) {
+    return;
+  }
 
   const allDown = [...room.players.values()].every(p => p.down);
 
@@ -468,23 +567,36 @@ function checkTeamDefeated(room) {
 }
 
 function clearPlayerRespawn(player) {
-  if (player.respawnTimer) clearTimeout(player.respawnTimer);
+  if (player.respawnTimer) {
+    clearTimeout(player.respawnTimer);
+  }
+
   player.respawnTimer = null;
 }
 
+// =====================================
+// ROOMS
+// =====================================
+
 function leaveRoom(socket) {
   const code = socket.data.roomCode;
+
   if (!code) return;
 
   const room = rooms.get(code);
+
   socket.data.roomCode = null;
   socket.data.isAdmin = false;
+
   socket.leave(code);
 
   if (!room) return;
 
   const player = room.players.get(socket.id);
-  if (player) clearPlayerRespawn(player);
+
+  if (player) {
+    clearPlayerRespawn(player);
+  }
 
   room.players.delete(socket.id);
 
@@ -505,7 +617,10 @@ function createRoomForSocket(socket, name, mode) {
   leaveRoom(socket);
 
   let code = makeCode();
-  while (rooms.has(code)) code = makeCode();
+
+  while (rooms.has(code)) {
+    code = makeCode();
+  }
 
   const room = {
     code,
@@ -531,25 +646,49 @@ function createRoomForSocket(socket, name, mode) {
   });
 
   rooms.set(code, room);
+
   socket.join(code);
   socket.data.roomCode = code;
 
   emitRoomUpdate(room);
 
-  return { ok: true, code };
+  return {
+    ok: true,
+    code
+  };
 }
 
 function joinRoomForSocket(socket, code, name, mode) {
   const room = rooms.get(String(code || '').toUpperCase());
 
-  if (!room) return { ok: false, error: 'Комната не найдена' };
-  if (room.mode !== mode) return { ok: false, error: 'Неверный тип комнаты' };
-  if (room.started) return { ok: false, error: 'Бой уже начался' };
+  if (!room) {
+    return {
+      ok: false,
+      error: 'Комната не найдена'
+    };
+  }
+
+  if (room.mode !== mode) {
+    return {
+      ok: false,
+      error: 'Неверный тип комнаты'
+    };
+  }
+
+  if (room.started) {
+    return {
+      ok: false,
+      error: 'Бой уже начался'
+    };
+  }
 
   const limit = mode === 'christmas' ? 5 : 2;
 
   if (room.players.size >= limit) {
-    return { ok: false, error: 'Комната заполнена' };
+    return {
+      ok: false,
+      error: 'Комната заполнена'
+    };
   }
 
   leaveRoom(socket);
@@ -561,7 +700,12 @@ function joinRoomForSocket(socket, code, name, mode) {
     y: 270 + room.players.size * 25,
     hp: 100,
     down: false,
-    color: ['#ffb52e', '#a855f7', '#00ed80', '#ff62d5'][room.players.size - 1] || '#ffb52e',
+    color: [
+      '#ffb52e',
+      '#a855f7',
+      '#00ed80',
+      '#ff62d5'
+    ][room.players.size - 1] || '#ffb52e',
     respawnTimer: null,
     snowflakes: 0
   });
@@ -571,13 +715,23 @@ function joinRoomForSocket(socket, code, name, mode) {
 
   if (mode === 'normal' && room.players.size === 2) {
     room.started = true;
-    io.to(room.code).emit('onlineGameStarted', { bossHp: room.bossHp });
+
+    io.to(room.code).emit('onlineGameStarted', {
+      bossHp: room.bossHp
+    });
   }
 
   emitRoomUpdate(room);
 
-  return { ok: true, code: room.code };
+  return {
+    ok: true,
+    code: room.code
+  };
 }
+
+// =====================================
+// SOCKET.IO
+// =====================================
 
 io.on('connection', socket => {
   socket.data.roomCode = null;
@@ -589,47 +743,99 @@ io.on('connection', socket => {
     socket.emit('globalEventState', globalEvent);
   }
 
+  // Создание обычной комнаты.
+
   socket.on('createRoom', (data, cb) => {
-    const result = createRoomForSocket(socket, data?.name, 'normal');
-    if (typeof cb === 'function') cb(result);
+    const result = createRoomForSocket(
+      socket,
+      data?.name,
+      'normal'
+    );
+
+    if (typeof cb === 'function') {
+      cb(result);
+    }
   });
+
+  // Вход в обычную комнату.
 
   socket.on('joinRoom', (data, cb) => {
-    const result = joinRoomForSocket(socket, data?.code, data?.name, 'normal');
-    if (typeof cb === 'function') cb(result);
+    const result = joinRoomForSocket(
+      socket,
+      data?.code,
+      data?.name,
+      'normal'
+    );
+
+    if (typeof cb === 'function') {
+      cb(result);
+    }
   });
+
+  // Создание новогодней комнаты.
 
   socket.on('createChristmasRoom', (data, cb) => {
-    const result = createRoomForSocket(socket, data?.name, 'christmas');
-    if (typeof cb === 'function') cb(result);
+    const result = createRoomForSocket(
+      socket,
+      data?.name,
+      'christmas'
+    );
+
+    if (typeof cb === 'function') {
+      cb(result);
+    }
   });
 
+  // Вход в новогоднюю комнату.
+
   socket.on('joinChristmasRoom', (data, cb) => {
-    const result = joinRoomForSocket(socket, data?.code, data?.name, 'christmas');
-    if (typeof cb === 'function') cb(result);
+    const result = joinRoomForSocket(
+      socket,
+      data?.code,
+      data?.name,
+      'christmas'
+    );
+
+    if (typeof cb === 'function') {
+      cb(result);
+    }
   });
+
+  // Запуск новогоднего босса.
 
   socket.on('startChristmasBoss', cb => {
     const room = rooms.get(socket.data.roomCode);
 
     if (!room || room.mode !== 'christmas') {
       if (typeof cb === 'function') {
-        cb({ ok: false, error: 'Новогодняя комната не найдена' });
+        cb({
+          ok: false,
+          error: 'Новогодняя комната не найдена'
+        });
       }
+
       return;
     }
 
     if (room.hostId !== socket.id) {
       if (typeof cb === 'function') {
-        cb({ ok: false, error: 'Запустить бой может только создатель' });
+        cb({
+          ok: false,
+          error: 'Запустить бой может только создатель'
+        });
       }
+
       return;
     }
 
     if (room.started) {
       if (typeof cb === 'function') {
-        cb({ ok: false, error: 'Бой уже запущен' });
+        cb({
+          ok: false,
+          error: 'Бой уже запущен'
+        });
       }
+
       return;
     }
 
@@ -642,8 +848,12 @@ io.on('connection', socket => {
 
     emitRoomUpdate(room);
 
-    if (typeof cb === 'function') cb({ ok: true });
+    if (typeof cb === 'function') {
+      cb({ ok: true });
+    }
   });
+
+  // Чат комнаты.
 
   socket.on('lobbyChat', data => {
     const room = rooms.get(socket.data.roomCode);
@@ -661,6 +871,8 @@ io.on('connection', socket => {
     });
   });
 
+  // Состояние игрока.
+
   socket.on('playerState', data => {
     const room = rooms.get(socket.data.roomCode);
 
@@ -670,11 +882,25 @@ io.on('connection', socket => {
 
     if (!player || player.down) return;
 
-    player.x = Math.max(0, Math.min(900, Number(data?.x) || player.x));
-    player.y = Math.max(0, Math.min(550, Number(data?.y) || player.y));
-    player.hp = Math.max(0, Math.min(100, Number(data?.hp) || player.hp));
+    player.x = Math.max(
+      0,
+      Math.min(900, Number(data?.x) || player.x)
+    );
 
-    if (typeof data?.color === 'string' && /^#[0-9a-f]{6}$/i.test(data.color)) {
+    player.y = Math.max(
+      0,
+      Math.min(550, Number(data?.y) || player.y)
+    );
+
+    player.hp = Math.max(
+      0,
+      Math.min(100, Number(data?.hp) || player.hp)
+    );
+
+    if (
+      typeof data?.color === 'string' &&
+      /^#[0-9a-f]{6}$/i.test(data.color)
+    ) {
       player.color = data.color;
     }
 
@@ -687,6 +913,8 @@ io.on('connection', socket => {
       color: player.color
     });
   });
+
+  // Падение игрока и возрождение.
 
   socket.on('playerDown', () => {
     const room = rooms.get(socket.data.roomCode);
@@ -712,7 +940,12 @@ io.on('connection', socket => {
       const currentRoom = rooms.get(room.code);
       const currentPlayer = currentRoom?.players.get(socket.id);
 
-      if (!currentRoom || currentRoom.defeated || !currentPlayer || !currentPlayer.down) {
+      if (
+        !currentRoom ||
+        currentRoom.defeated ||
+        !currentPlayer ||
+        !currentPlayer.down
+      ) {
         return;
       }
 
@@ -723,31 +956,58 @@ io.on('connection', socket => {
       currentPlayer.respawnAt = null;
       currentPlayer.respawnTimer = null;
 
-      io.to(socket.id).emit('playerRespawn', { hp: 100 });
+      io.to(socket.id).emit('playerRespawn', {
+        hp: 100
+      });
+
       emitCombatState(currentRoom);
+
     }, RESPAWN_MS);
   });
 
+  // Состояние босса.
+
   socket.on('bossState', data => {
     const room = rooms.get(socket.data.roomCode);
-    if (!room || !room.started || room.hostId !== socket.id) return;
 
-    const x = Math.max(0, Math.min(900, Number(data?.x) || 0));
-    const y = Math.max(0, Math.min(550, Number(data?.y) || 0));
+    if (!room || !room.started || room.hostId !== socket.id) {
+      return;
+    }
 
-    socket.to(room.code).emit('bossState', { x, y });
+    const x = Math.max(
+      0,
+      Math.min(900, Number(data?.x) || 0)
+    );
+
+    const y = Math.max(
+      0,
+      Math.min(550, Number(data?.y) || 0)
+    );
+
+    socket.to(room.code).emit('bossState', {
+      x,
+      y
+    });
   });
+
+  // Урон боссу.
 
   socket.on('bossDamage', data => {
     const room = rooms.get(socket.data.roomCode);
 
     if (!room || !room.started || room.defeated) return;
 
-    const damage = Math.max(0, Math.min(250, Number(data?.damage) || 0));
+    const damage = Math.max(
+      0,
+      Math.min(250, Number(data?.damage) || 0)
+    );
 
     if (!damage) return;
 
-    room.bossHp = Math.max(0, room.bossHp - damage);
+    room.bossHp = Math.max(
+      0,
+      room.bossHp - damage
+    );
 
     const payload = {
       hp: room.bossHp,
@@ -755,32 +1015,48 @@ io.on('connection', socket => {
     };
 
     io.to(room.code).emit(
-      room.mode === 'christmas' ? 'christmasBossHp' : 'bossHp',
+      room.mode === 'christmas'
+        ? 'christmasBossHp'
+        : 'bossHp',
       payload
     );
   });
 
-  // Admin authorization is server-side. Set ADMIN_SECRET in Render environment variables.
+  // =====================================
+  // ADMIN
+  // =====================================
+
   socket.on('adminAuth', (data, cb) => {
     const expected = process.env.ADMIN_SECRET || '';
     const supplied = String(data?.code || '').slice(0, 128);
 
     let ok = false;
 
-    if (expected && supplied && socket.data.adminAttempts < 5) {
+    if (
+      expected &&
+      supplied &&
+      socket.data.adminAttempts < 5
+    ) {
       const a = Buffer.from(expected);
       const b = Buffer.from(supplied);
 
-      ok = a.length === b.length && crypto.timingSafeEqual(a, b);
+      ok = (
+        a.length === b.length &&
+        crypto.timingSafeEqual(a, b)
+      );
     }
 
-    if (!ok) socket.data.adminAttempts++;
+    if (!ok) {
+      socket.data.adminAttempts++;
+    }
 
     socket.data.isAdmin = ok;
 
     const result = { ok };
 
-    if (typeof cb === 'function') cb(result);
+    if (typeof cb === 'function') {
+      cb(result);
+    }
 
     socket.emit('adminAuthResult', result);
   });
@@ -789,11 +1065,19 @@ io.on('connection', socket => {
     socket.data.isAdmin = false;
   });
 
+  // =====================================
+  // GLOBAL EVENTS
+  // =====================================
+
   socket.on('startGlobalEvent', (data, cb) => {
     if (!socket.data.isAdmin) {
       if (typeof cb === 'function') {
-        cb({ ok: false, error: 'Нет доступа администратора' });
+        cb({
+          ok: false,
+          error: 'Нет доступа администратора'
+        });
       }
+
       return;
     }
 
@@ -801,19 +1085,29 @@ io.on('connection', socket => {
 
     if (!['disco', 'snow'].includes(type)) {
       if (typeof cb === 'function') {
-        cb({ ok: false, error: 'Неизвестный ивент' });
+        cb({
+          ok: false,
+          error: 'Неизвестный ивент'
+        });
       }
+
       return;
     }
 
     if (globalEvent && globalEvent.endsAt > Date.now()) {
       if (typeof cb === 'function') {
-        cb({ ok: false, error: 'Сейчас уже идёт другой ивент' });
+        cb({
+          ok: false,
+          error: 'Сейчас уже идёт другой ивент'
+        });
       }
+
       return;
     }
 
-    if (globalEventTimer) clearTimeout(globalEventTimer);
+    if (globalEventTimer) {
+      clearTimeout(globalEventTimer);
+    }
 
     globalEvent = {
       type,
@@ -826,20 +1120,32 @@ io.on('connection', socket => {
     globalEventTimer = setTimeout(() => {
       globalEvent = null;
       globalEventTimer = null;
+
       io.emit('globalEventEnded');
+
     }, EVENT_DURATION_MS);
 
     if (typeof cb === 'function') {
-      cb({ ok: true, event: globalEvent });
+      cb({
+        ok: true,
+        event: globalEvent
+      });
     }
   });
 
+  // Сбор снежинок.
+
   socket.on('collectEventItem', () => {
-    if (!globalEvent  globalEvent.type !== 'snow'  globalEvent.endsAt <= Date.now()) {
+    if (
+      !globalEvent ||
+      globalEvent.type !== 'snow' ||
+      globalEvent.endsAt <= Date.now()
+    ) {
       return;
     }
 
-    socket.data.eventSnowflakes = (socket.data.eventSnowflakes || 0) + 1;
+    socket.data.eventSnowflakes =
+      (socket.data.eventSnowflakes || 0) + 1;
 
     const count = socket.data.eventSnowflakes % 2;
 
@@ -849,15 +1155,29 @@ io.on('connection', socket => {
     });
 
     if (socket.data.eventSnowflakes % 2 === 0) {
-      socket.emit('snowflakeReward', { relics: 1 });
+      socket.emit('snowflakeReward', {
+        relics: 1
+      });
     }
   });
 
-  socket.on('leaveRoom', () => leaveRoom(socket));
+  // =====================================
+  // DISCONNECT
+  // =====================================
 
-  socket.on('disconnect', () => leaveRoom(socket));
+  socket.on('leaveRoom', () => {
+    leaveRoom(socket);
+  });
+
+  socket.on('disconnect', () => {
+    leaveRoom(socket);
+  });
 });
 
+// =====================================
+// START SERVER
+// =====================================
+
 server.listen(PORT, () => {
-  console.log(FRONERZ FIGHT GAME server running on port ${PORT});
+  console.log(`FRONERZ FIGHT GAME server running on port ${PORT}`);
 });
