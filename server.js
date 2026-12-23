@@ -174,6 +174,7 @@ app.post('/api/register', async (req, res) => {
 // =====================================
 
 app.post('/api/login', async (req, res) => {
+  console.log('FRONERZ LOGIN REQUEST RECEIVED');
   try {
     const username = normalizeUsername(req.body.username);
     const password = String(req.body.password || '');
