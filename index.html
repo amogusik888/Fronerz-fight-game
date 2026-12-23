@@ -293,18 +293,116 @@ function startGlobalEvent(type){if(!adminAuthenticated||!socket||!socket.connect
 
 loadGameSettings();
 function save(){if(!account)return;Object.assign(account,{level,coins,relics,inventory,skin,unlockedSkins,friends,adventClaims,selectedWeapon});localStorage.setItem('arena_'+account.name,JSON.stringify(account));}
-function register(){
-let name=$('username').value.trim(),pass=$('password').value;
-if(name.length<3||pass.length<4){$('loginMsg').innerText='Имя от 3 символов, пароль от 4.';return;}
-if(localStorage.getItem('arena_'+name)){$('loginMsg').innerText='Такой аккаунт уже существует!';return;}
-account={name,password:pass,id:'AB'+Math.random().toString(36).substring(2,8).toUpperCase(),level:1,coins:0,relics:0,inventory:['pistol'],skin:'#00eaff',unlockedSkins:['#00eaff'],friends:[],adventClaims:[]};adventClaims=[];save();loadMenu();
+ 
+ async function register(){
+  const name=$('username').value.trim();
+  const pass=$('password').value;
+
+  if(name.length<3||pass.length<8){
+    $('loginMsg').innerText='Ник от 3 символов, пароль от 8.';
+    return;
+  }
+
+  $('loginMsg').innerText='Создаём аккаунт...';
+
+  try{
+    const r=await fetch('https://fronerz-fight-game-2.onrender.com/api/register',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({username:name,password:pass})
+    });
+
+    const d=await r.json();
+
+    if(!r.ok||!d.ok){
+      $('loginMsg').innerText=d.error||'Ошибка регистрации.';
+      return;
+    }
+
+    $('loginMsg').innerText='Аккаунт создан! Теперь войди.';
+  }catch(e){
+    $('loginMsg').innerText='Нет связи с сервером.';
+  }
 }
-function loginUser(){
-let name=$('username').value.trim(),pass=$('password').value,data=localStorage.getItem('arena_'+name);
-if(!data){$('loginMsg').innerText='Аккаунт не найден!';return;}
-let a=JSON.parse(data);if(a.password!==pass){$('loginMsg').innerText='Неверный пароль!';return;}
-account=a;level=a.level||1;coins=a.coins||0;relics=a.relics||0;inventory=a.inventory||['pistol'];skin=a.skin||'#00eaff';unlockedSkins=a.unlockedSkins||['#00eaff'];friends=a.friends||[];adventClaims=a.adventClaims||[];selectedWeapon=a.selectedWeapon||'pistol';loadMenu();
+
+async function loginUser(){
+  const name=$('username').value.trim();
+  const pass=$('password').value;
+
+  $('loginMsg').innerText='Выполняется вход...';
+
+  try{
+    const r=await fetch('https://fronerz-fight-game-2.onrender.com/api/login',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({username:name,password:pass})
+    });
+
+    const d=await r.json();
+
+    if(r.ok&&d.ok&&d.profile){
+      const p=d.profile;
+
+      localStorage.setItem('fronerz_token',d.token);
+
+      account={
+        ...p,
+        name:p.username||name,
+        id:p.player_id||('FR'+p.user_id.slice(0,8).toUpperCase()),
+        level:p.level||1,
+        coins:0,
+        relics:0,
+        inventory:['pistol'],
+        skin:p.skin_color||'#00eaff',
+        unlockedSkins:['#00eaff'],
+        friends:[],
+        adventClaims:[]
+      };
+
+      level=account.level;
+      coins=account.coins;
+      relics=account.relics;
+      inventory=account.inventory;
+      skin=account.skin;
+      unlockedSkins=account.unlockedSkins;
+      friends=account.friends;
+      adventClaims=account.adventClaims;
+      selectedWeapon='pistol';
+
+      loadMenu();
+      return;
+    }
+  }catch(e){}
+
+  // Резервный вход в старый локальный аккаунт
+  const old=localStorage.getItem('arena_'+name);
+
+  if(old){
+    try{
+      const a=JSON.parse(old);
+
+      if(a.password===pass){
+        account=a;
+        level=a.level||1;
+        coins=a.coins||0;
+        relics=a.relics||0;
+        inventory=a.inventory||['pistol'];
+        skin=a.skin||'#00eaff';
+        unlockedSkins=a.unlockedSkins||['#00eaff'];
+        friends=a.friends||[];
+        adventClaims=a.adventClaims||[];
+        selectedWeapon=a.selectedWeapon||'pistol';
+        loadMenu();
+        return;
+      }
+    }catch(e){}
+  }
+
+  $('loginMsg').innerText='Неверный ник или пароль.';
 }
+
+
+
 function loadMenu(){$('login').style.display='none';showPage('menu');$('welcome').innerText='👤 '+account.name;$('myID').innerText=account.id;updateStats();connectSocket().catch(()=>{});}
 function logout(){save();if(socket)socket.disconnect();account=null;document.querySelectorAll('.page').forEach(p=>p.style.display='none');$('login').style.display='block';}
 function updateStats(){$('coins').innerText=coins;$('relics').innerText=relics;$('level').innerText=level;$('shopCoins').innerText=coins;$('skinRelics').innerText=relics;}
