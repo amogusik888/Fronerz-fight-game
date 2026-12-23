@@ -419,7 +419,10 @@ function save(){
       loadMenu();
       return;
     }
-  }catch(e){}
+  }catch(e){
+  console.error('FRONERZ LOGIN ERROR:', e);
+  $('loginMsg').innerText='Ошибка соединения: '+e.message;
+  }
 
   // Резервный вход в старый локальный аккаунт
   const old=localStorage.getItem('arena_'+name);
