@@ -186,10 +186,18 @@ app.post('/api/login', async (req, res) => {
       });
     }
 
-    const { data, error } = await authClient.auth.signInWithPassword({
-      email: accountEmail(username),
-      password
-    });
+    console.log('LOGIN — SUPABASE REQUEST START');
+
+const { data, error } = await authClient.auth.signInWithPassword({
+  email: accountEmail(username),
+  password
+});
+
+console.log('LOGIN — SUPABASE RESPONSE RECEIVED', {
+  hasData: Boolean(data),
+  hasError: Boolean(error),
+  errorMessage: error?.message || null
+});
 
     if (error) {
       return res.status(401).json({
